@@ -1,0 +1,247 @@
+use std::collections::HashMap;
+use std::time::Duration;
+
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{DefaultBodyLimit, Path, Query, State};
+use axum::http::StatusCode;
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tower_http::timeout::TimeoutLayer;
+
+use inferra_core::{DocumentMutationInput, TypedQueryInput};
+use inferra_engine::{Engine, SCOPE_NOTICE};
+
+use crate::error::ApiError;
+
+pub const MAX_HTTP_BODY_BYTES: usize = 1024 * 1024; // 1 MiB
+
+#[derive(Clone)]
+pub struct AppState {
+    pub engine: Engine,
+}
+
+#[derive(Debug, Serialize)]
+pub struct HealthResponse {
+    pub status: &'static str,
+    pub version: &'static str,
+    pub schema_version: i64,
+    pub current_watermark: i64,
+    pub scope_notice: &'static str,
+}
+
+#[derive(Debug, Serialize)]
+pub struct WatermarkResponse {
+    pub current_watermark: i64,
+}
+
+#[derive(Debug, Deserialize)]
+pub struct SearchRequest {
+    pub text: String,
+    pub top_k: usize,
+    #[serde(default)]
+    pub watermark: Option<i64>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct ChangesResponse {
+    pub after: i64,
+    pub limit: usize,
+    pub current_watermark: i64,
+    pub changes: Vec<inferra_storage::ChangeGroup>,
+}
+
+pub async fn serve(listener: tokio::net::TcpListener, engine: Engine) -> std::io::Result<()> {
+    let app = build_router(engine);
+    axum::serve(listener, app).await
+}
+
+pub fn build_router(engine: Engine) -> Router {
+    let state = AppState { engine };
+    Router::new()
+        .route("/health", get(health))
+        .route("/watermark", get(get_watermark))
+        .route("/documents", post(post_document))
+        .route("/queries", post(post_query))
+        .route("/queries/:id", get(get_query))
+        .route("/search", post(post_search))
+        .route("/changes", get(get_changes))
+        .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))
+        .layer(TimeoutLayer::with_status_code(
+            StatusCode::REQUEST_TIMEOUT,
+            Duration::from_secs(30),
+        ))
+        .with_state(state)
+}
+
+async fn health(State(state): State<AppState>) -> Result<Json<HealthResponse>, ApiError> {
+    let wm = state.engine.current_watermark()?;
+    Ok(Json(HealthResponse {
+        status: "ok",
+        version: env!("CARGO_PKG_VERSION"),
+        schema_version: state.engine.storage().schema_version(),
+        current_watermark: wm,
+        scope_notice: SCOPE_NOTICE,
+    }))
+}
+
+async fn get_watermark(State(state): State<AppState>) -> Result<Json<WatermarkResponse>, ApiError> {
+    let wm = state.engine.current_watermark()?;
+    Ok(Json(WatermarkResponse {
+        current_watermark: wm,
+    }))
+}
+
+async fn post_document(
+    State(state): State<AppState>,
+    payload: Result<Json<DocumentMutationInput>, JsonRejection>,
+) -> Result<(StatusCode, Json<inferra_storage::MutationReceipt>), ApiError> {
+    let Json(input) = payload.map_err(ApiError::from_json_rejection)?;
+    let engine = state.engine.clone();
+    let res = tokio::task::spawn_blocking(move || engine.apply_mutation(input))
+        .await
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "TASK_JOIN_ERROR",
+                e.to_string(),
+                json!({}),
+            )
+        })??;
+    let status = if res.receipt.deduplicated {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(res.receipt)))
+}
+
+async fn post_query(
+    State(state): State<AppState>,
+    payload: Result<Json<TypedQueryInput>, JsonRejection>,
+) -> Result<(StatusCode, Json<inferra_core::QueryAnswer>), ApiError> {
+    let Json(input) = payload.map_err(ApiError::from_json_rejection)?;
+    let engine = state.engine.clone();
+    let (answer, created) = tokio::task::spawn_blocking(move || engine.register_query(input))
+        .await
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "TASK_JOIN_ERROR",
+                e.to_string(),
+                json!({}),
+            )
+        })??;
+    let status = if created {
+        StatusCode::CREATED
+    } else {
+        StatusCode::OK
+    };
+    Ok((status, Json(answer)))
+}
+
+async fn get_query(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<inferra_core::QueryAnswer>, ApiError> {
+    let watermark = match params.get("watermark") {
+        None => None,
+        Some(raw) => {
+            let parsed = raw.parse::<i64>().map_err(|_| {
+                ApiError::new(
+                    StatusCode::BAD_REQUEST,
+                    "INVALID_QUERY_PARAM",
+                    format!("watermark must be an integer, got '{raw}'"),
+                    json!({ "param": "watermark" }),
+                )
+            })?;
+            Some(parsed)
+        }
+    };
+    let engine = state.engine.clone();
+    let answer = tokio::task::spawn_blocking(move || engine.get_query_answer(&id, watermark))
+        .await
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "TASK_JOIN_ERROR",
+                e.to_string(),
+                json!({}),
+            )
+        })??;
+    Ok(Json(answer))
+}
+
+async fn post_search(
+    State(state): State<AppState>,
+    payload: Result<Json<SearchRequest>, JsonRejection>,
+) -> Result<Json<inferra_engine::SearchResponse>, ApiError> {
+    let Json(req) = payload.map_err(ApiError::from_json_rejection)?;
+    let engine = state.engine.clone();
+    let res =
+        tokio::task::spawn_blocking(move || engine.search(&req.text, req.top_k, req.watermark))
+            .await
+            .map_err(|e| {
+                ApiError::new(
+                    StatusCode::INTERNAL_SERVER_ERROR,
+                    "TASK_JOIN_ERROR",
+                    e.to_string(),
+                    json!({}),
+                )
+            })??;
+    Ok(Json(res))
+}
+
+async fn get_changes(
+    State(state): State<AppState>,
+    Query(params): Query<HashMap<String, String>>,
+) -> Result<Json<ChangesResponse>, ApiError> {
+    let after = match params.get("after") {
+        None => 0_i64,
+        Some(raw) => raw.parse::<i64>().map_err(|_| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "INVALID_QUERY_PARAM",
+                format!("after must be an integer, got '{raw}'"),
+                json!({ "param": "after" }),
+            )
+        })?,
+    };
+    let limit = match params.get("limit") {
+        None => 50_usize,
+        Some(raw) => raw.parse::<usize>().map_err(|_| {
+            ApiError::new(
+                StatusCode::BAD_REQUEST,
+                "INVALID_QUERY_PARAM",
+                format!("limit must be a positive integer, got '{raw}'"),
+                json!({ "param": "limit" }),
+            )
+        })?,
+    };
+
+    let engine = state.engine.clone();
+    let (current_watermark, changes) =
+        tokio::task::spawn_blocking(move || -> Result<_, inferra_storage::StorageError> {
+            let wm = engine.current_watermark()?;
+            let ch = engine.changes_after(after, limit)?;
+            Ok((wm, ch))
+        })
+        .await
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "TASK_JOIN_ERROR",
+                e.to_string(),
+                json!({}),
+            )
+        })??;
+
+    Ok(Json(ChangesResponse {
+        after,
+        limit,
+        current_watermark,
+        changes,
+    }))
+}

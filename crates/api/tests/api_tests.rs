@@ -1,0 +1,352 @@
+use axum::body::Body;
+use axum::http::{Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::{json, Value};
+use tempfile::tempdir;
+use tower::ServiceExt;
+
+use inferra_api::{build_router, ErrorBody, MAX_HTTP_BODY_BYTES};
+use inferra_engine::{Engine, EngineConfig};
+
+async fn send_json(
+    app: &axum::Router,
+    method: &str,
+    uri: &str,
+    body: Option<Value>,
+) -> (StatusCode, Value) {
+    let req_builder = Request::builder().method(method).uri(uri);
+    let req = match body {
+        Some(v) => req_builder
+            .header("content-type", "application/json")
+            .body(Body::from(v.to_string()))
+            .unwrap(),
+        None => req_builder.body(Body::empty()).unwrap(),
+    };
+    let resp = app.clone().oneshot(req).await.unwrap();
+    let status = resp.status();
+    let bytes = resp.into_body().collect().await.unwrap().to_bytes();
+    let json_val: Value = serde_json::from_slice(&bytes).expect("response must be JSON");
+    (status, json_val)
+}
+
+#[tokio::test]
+async fn api_end_to_end_unseen_c_changes_and_historical_w() {
+    let dir = tempdir().unwrap();
+    let engine = Engine::open(dir.path().join("api_e2e.db"), EngineConfig::default()).unwrap();
+    let app = build_router(engine);
+
+    let (st, h) = send_json(&app, "GET", "/health", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(h["current_watermark"], 0);
+
+    // Insert A and B
+    let (st, r_a) = send_json(
+        &app,
+        "POST",
+        "/documents",
+        Some(json!({
+            "document_id": "doc-A",
+            "entity_id": "A",
+            "version": 1,
+            "source_timestamp": "2026-12-18T09:00:00Z",
+            "content": "Supplier A active=true expiry=2027-01-01",
+            "tombstone": false,
+            "facts": [
+                {"attribute": "certification_active", "status": "known", "value": true, "span": {"start": 11, "end": 22}},
+                {"attribute": "contract_expiry", "status": "known", "value": "2027-01-01", "span": {"start": 23, "end": 40}}
+            ],
+            "extractor_version": "manual-fixture-v1",
+            "idempotency_key": "api-a1"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(r_a["watermark"], 1);
+
+    let (st, r_b) = send_json(
+        &app,
+        "POST",
+        "/documents",
+        Some(json!({
+            "document_id": "doc-B",
+            "entity_id": "B",
+            "version": 1,
+            "source_timestamp": "2026-12-18T09:01:00Z",
+            "content": "Supplier B active=true expiry=2027-02-01",
+            "tombstone": false,
+            "facts": [
+                {"attribute": "certification_active", "status": "known", "value": true, "span": {"start": 11, "end": 22}},
+                {"attribute": "contract_expiry", "status": "known", "value": "2027-02-01", "span": {"start": 23, "end": 40}}
+            ],
+            "extractor_version": "manual-fixture-v1",
+            "idempotency_key": "api-b1"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(r_b["watermark"], 2);
+
+    // Register query at W=2
+    let (st, q_res) = send_json(
+        &app,
+        "POST",
+        "/queries",
+        Some(json!({
+            "query_id": "eligible-suppliers",
+            "as_of": "2026-12-18",
+            "predicates": [
+                {"field": "certification_active", "op": "eq", "value": true},
+                {"field": "contract_expiry", "op": "gte", "value": "2026-12-18"}
+            ],
+            "projection": "entities"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(q_res["confirmed_entities"], json!(["A", "B"]));
+
+    // Insert unseen qualifying C at W=3
+    let c_payload = json!({
+        "document_id": "doc-C",
+        "entity_id": "C",
+        "version": 1,
+        "source_timestamp": "2026-12-18T09:02:00Z",
+        "content": "Supplier C active=true expiry=2027-03-01",
+        "tombstone": false,
+        "facts": [
+            {"attribute": "certification_active", "status": "known", "value": true, "span": {"start": 11, "end": 22}},
+            {"attribute": "contract_expiry", "status": "known", "value": "2027-03-01", "span": {"start": 23, "end": 40}}
+        ],
+        "extractor_version": "manual-fixture-v1",
+        "idempotency_key": "api-c1"
+    });
+    let (st, r_c) = send_json(&app, "POST", "/documents", Some(c_payload.clone())).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(r_c["watermark"], 3);
+
+    // Identical retry returns 200 OK with same W=3
+    let (st, r_c_dup) = send_json(&app, "POST", "/documents", Some(c_payload)).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(r_c_dup["watermark"], 3);
+    assert_eq!(r_c_dup["deduplicated"], true);
+
+    // Query at current W=3 shows A, B, C; historical W=2 shows A, B
+    let (st, q_cur) = send_json(&app, "GET", "/queries/eligible-suppliers", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(q_cur["confirmed_entities"], json!(["A", "B", "C"]));
+    let (st, q_hist) =
+        send_json(&app, "GET", "/queries/eligible-suppliers?watermark=2", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(q_hist["confirmed_entities"], json!(["A", "B"]));
+    assert_eq!(q_hist["freshness"], "historical_snapshot");
+
+    // Search endpoint
+    let (st, sr) = send_json(
+        &app,
+        "POST",
+        "/search",
+        Some(json!({"text": "Supplier C", "top_k": 5})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(sr["hits"][0]["document_id"], "doc-C");
+
+    // Changes endpoint
+    let (st, ch) = send_json(&app, "GET", "/changes?after=0&limit=10", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(ch["changes"].as_array().unwrap().len(), 3);
+}
+
+#[tokio::test]
+async fn t13_api_validation_bounded_input_and_sql_injection_safety() {
+    let dir = tempdir().unwrap();
+    let engine = Engine::open(dir.path().join("t13.db"), EngineConfig::default()).unwrap();
+    let app = build_router(engine);
+
+    // 400 malformed JSON
+    let req = Request::builder()
+        .method("POST")
+        .uri("/documents")
+        .header("content-type", "application/json")
+        .body(Body::from("{not valid json"))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+
+    // 413 oversized payload
+    let big_body = "x".repeat(MAX_HTTP_BODY_BYTES + 128);
+    let req = Request::builder()
+        .method("POST")
+        .uri("/documents")
+        .header("content-type", "application/json")
+        .body(Body::from(big_body))
+        .unwrap();
+    let resp = app.clone().oneshot(req).await.unwrap();
+    assert_eq!(resp.status(), StatusCode::PAYLOAD_TOO_LARGE);
+
+    // 422 invalid UTF-8 span out of bounds
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/documents",
+        Some(json!({
+            "document_id": "bad-span",
+            "entity_id": "E_bad",
+            "version": 1,
+            "source_timestamp": "2026-12-18T09:00:00Z",
+            "content": "é", // 2 bytes in UTF-8; byte index 1 is mid-char!
+            "tombstone": false,
+            "facts": [
+                {"attribute": "country", "status": "known", "value": "FR", "span": {"start": 0, "end": 1}}
+            ],
+            "extractor_version": "manual-fixture-v1",
+            "idempotency_key": "k-bad-span"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "INVALID_SPAN_UTF8");
+
+    // 422 unsupported operator and float for integer
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/queries",
+        Some(json!({
+            "query_id": "bad-op",
+            "as_of": "2026-12-18",
+            "predicates": [{"field": "country", "op": "regex", "value": ".*"}],
+            "projection": "entities"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "UNSUPPORTED_OPERATOR");
+
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/queries",
+        Some(json!({
+            "query_id": "float-risk",
+            "as_of": "2026-12-18",
+            "predicates": [{"field": "risk_score", "op": "lt", "value": 10.5}],
+            "projection": "entities"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "INVALID_FACT_TYPE");
+
+    // SQL-shaped strings in entity/country/query values are treated strictly as literal values
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/documents",
+        Some(json!({
+            "document_id": "doc-sql",
+            "entity_id": "E'; DROP TABLE revisions; --",
+            "version": 1,
+            "source_timestamp": "2026-12-18T09:00:00Z",
+            "content": "country=' OR 1=1 --",
+            "tombstone": false,
+            "facts": [
+                {"attribute": "country", "status": "known", "value": "' OR 1=1 --", "span": {"start": 0, "end": 19}}
+            ],
+            "extractor_version": "manual-fixture-v1",
+            "idempotency_key": "k-sql"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+
+    let (st, q_sql) = send_json(
+        &app,
+        "POST",
+        "/queries",
+        Some(json!({
+            "query_id": "q-sql-safe",
+            "as_of": "2026-12-18",
+            "predicates": [{"field": "country", "op": "eq", "value": "' OR 1=1 --"}],
+            "projection": "entities"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(
+        q_sql["confirmed_entities"],
+        json!(["E'; DROP TABLE revisions; --"])
+    );
+
+    // 404 future watermark and unknown query
+    let (st, _) = send_json(&app, "GET", "/queries/q-sql-safe?watermark=999", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+    let (st, _) = send_json(&app, "GET", "/queries/nonexistent", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Unused ErrorBody import check
+    let _check_schema: fn(ErrorBody) = |_| {};
+}
+
+#[tokio::test]
+async fn t09_concurrent_query_registration_and_mutations_stay_consistent() {
+    let dir = tempdir().unwrap();
+    let engine = Engine::open(dir.path().join("concurrent.db"), EngineConfig::default()).unwrap();
+    let app = build_router(engine);
+
+    let mut handles = Vec::new();
+    for i in 0..8 {
+        let app_c = app.clone();
+        handles.push(tokio::spawn(async move {
+            send_json(
+                &app_c,
+                "POST",
+                "/documents",
+                Some(json!({
+                    "document_id": format!("doc-{i}"),
+                    "entity_id": format!("E{i}"),
+                    "version": 1,
+                    "source_timestamp": "2026-12-18T09:00:00Z",
+                    "content": "active=true",
+                    "tombstone": false,
+                    "facts": [
+                        {"attribute": "certification_active", "status": "known", "value": true, "span": {"start": 0, "end": 11}}
+                    ],
+                    "extractor_version": "manual-fixture-v1",
+                    "idempotency_key": format!("conc-{i}")
+                })),
+            )
+            .await
+        }));
+    }
+
+    // Concurrently register query while mutations are running
+    let app_q = app.clone();
+    let q_handle = tokio::spawn(async move {
+        send_json(
+            &app_q,
+            "POST",
+            "/queries",
+            Some(json!({
+                "query_id": "conc-q",
+                "as_of": "2026-12-18",
+                "predicates": [{"field": "certification_active", "op": "eq", "value": true}],
+                "projection": "entities"
+            })),
+        )
+        .await
+    });
+
+    for h in handles {
+        let (st, _) = h.await.unwrap();
+        assert_eq!(st, StatusCode::CREATED);
+    }
+    let (q_st, _) = q_handle.await.unwrap();
+    assert_eq!(q_st, StatusCode::CREATED);
+
+    // After all concurrent tasks finish, query at final watermark MUST contain all 8 entities!
+    let (st, final_q) = send_json(&app, "GET", "/queries/conc-q", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(final_q["processing_watermark"], 8);
+    assert_eq!(final_q["confirmed_count"], 8);
+}

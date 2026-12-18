@@ -1,0 +1,9 @@
+/target/
+*.db
+*.db-wal
+*.db-shm
+*.sqlite
+__pycache__/
+*.pyc
+.pytest_cache/
+tmp/

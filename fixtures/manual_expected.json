@@ -1,0 +1,65 @@
+{
+  "description": "Hand-checked expected answers at key watermarks for fixtures/manual_mutations.jsonl",
+  "snapshots": [
+    {
+      "watermark": 4,
+      "note": "Initial A, B, D (non-match), U (unresolved expiry)",
+      "queries": {
+        "eligible-suppliers": {"confirmed": ["A", "B"], "unresolved": ["U"]},
+        "eligible-count": {"confirmed_count": 2, "unresolved_count": 1},
+        "low-risk-in": {"confirmed": ["A", "B"], "unresolved": ["U"]}
+      }
+    },
+    {
+      "watermark": 5,
+      "note": "Unseen qualifying C inserted without changing A or B",
+      "queries": {
+        "eligible-suppliers": {"confirmed": ["A", "B", "C"], "unresolved": ["U"]},
+        "eligible-count": {"confirmed_count": 3, "unresolved_count": 1},
+        "low-risk-in": {"confirmed": ["A", "B", "C"], "unresolved": ["U"]}
+      }
+    },
+    {
+      "watermark": 6,
+      "note": "Lexical-only memo inserted; no change to typed query answers",
+      "queries": {
+        "eligible-suppliers": {"confirmed": ["A", "B", "C"], "unresolved": ["U"]},
+        "eligible-count": {"confirmed_count": 3, "unresolved_count": 1},
+        "low-risk-in": {"confirmed": ["A", "B", "C"], "unresolved": ["U"]}
+      }
+    },
+    {
+      "watermark": 7,
+      "note": "Doc A v2 provenance-only span/version change; memberships unchanged",
+      "queries": {
+        "eligible-suppliers": {"confirmed": ["A", "B", "C"], "unresolved": ["U"]},
+        "low-risk-in": {"confirmed": ["A", "B", "C"], "unresolved": ["U"]}
+      }
+    },
+    {
+      "watermark": 8,
+      "note": "C disqualified from eligible-suppliers (certification_active=false), still in low-risk-in",
+      "queries": {
+        "eligible-suppliers": {"confirmed": ["A", "B"], "unresolved": ["U"]},
+        "low-risk-in": {"confirmed": ["A", "B", "C"], "unresolved": ["U"]}
+      }
+    },
+    {
+      "watermark": 9,
+      "note": "C tombstoned; removed from both eligible-suppliers and low-risk-in",
+      "queries": {
+        "eligible-suppliers": {"confirmed": ["A", "B"], "unresolved": ["U"]},
+        "low-risk-in": {"confirmed": ["A", "B"], "unresolved": ["U"]}
+      }
+    },
+    {
+      "watermark": 10,
+      "note": "C restored; re-added to both queries",
+      "queries": {
+        "eligible-suppliers": {"confirmed": ["A", "B", "C"], "unresolved": ["U"]},
+        "eligible-count": {"confirmed_count": 3, "unresolved_count": 1},
+        "low-risk-in": {"confirmed": ["A", "B", "C"], "unresolved": ["U"]}
+      }
+    }
+  ]
+}
