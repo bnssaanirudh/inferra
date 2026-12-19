@@ -666,6 +666,7 @@ fn t07_and_query_predicate_limits() {
         dir.path().join("t07_limits.db"),
         EngineConfig {
             max_active_queries: 2,
+            ..EngineConfig::default()
         },
     )
     .unwrap();

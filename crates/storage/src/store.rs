@@ -203,6 +203,22 @@ impl Storage {
         self.with_read_tx(current_watermark_tx)
     }
 
+    pub fn watermark_status(&self) -> Result<WatermarkStatus, StorageError> {
+        self.with_read_tx(watermark_status_tx)
+    }
+
+    pub fn compact_lexical_segments(
+        &self,
+    ) -> Result<crate::lexical_segments::SegmentCompactionResult, StorageError> {
+        self.with_write_tx(|tx, _| crate::lexical_segments::compact_lexical_segments_tx(tx))
+    }
+
+    pub fn lexical_segment_stats(
+        &self,
+    ) -> Result<crate::lexical_segments::SegmentStats, StorageError> {
+        self.with_read_tx(crate::lexical_segments::segment_stats_tx)
+    }
+
     /// Standalone mutation application (primarily for storage-level tests without registry).
     pub fn apply_mutation_history_only(
         &self,
@@ -236,22 +252,69 @@ pub enum WriteRevisionOutcome {
     },
 }
 
-pub fn current_watermark_tx(tx: &Transaction<'_>) -> Result<i64, StorageError> {
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WatermarkStatus {
+    pub current_watermark: i64,
+    pub committed_watermark: i64,
+    pub processed_watermark: i64,
+    pub lag: i64,
+}
+
+fn read_meta_i64_tx(tx: &Transaction<'_>, key: &str) -> Result<i64, StorageError> {
     let val: String = tx.query_row(
-        "SELECT value FROM metadata WHERE key = 'current_watermark'",
-        [],
+        "SELECT value FROM metadata WHERE key = ?1",
+        params![key],
         |r| r.get(0),
     )?;
     val.parse::<i64>()
-        .map_err(|e| StorageError::Internal(format!("invalid watermark in metadata: {e}")))
+        .map_err(|e| StorageError::Internal(format!("invalid watermark in metadata[{key}]: {e}")))
 }
 
-pub fn set_current_watermark_tx(tx: &Transaction<'_>, wm: i64) -> Result<(), StorageError> {
+fn set_meta_i64_tx(tx: &Transaction<'_>, key: &str, wm: i64) -> Result<(), StorageError> {
     tx.execute(
-        "UPDATE metadata SET value = ?1 WHERE key = 'current_watermark'",
-        params![wm.to_string()],
+        "INSERT INTO metadata (key, value) VALUES (?1, ?2)
+         ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+        params![key, wm.to_string()],
     )?;
     Ok(())
+}
+
+pub fn current_watermark_tx(tx: &Transaction<'_>) -> Result<i64, StorageError> {
+    read_meta_i64_tx(tx, "committed_watermark")
+}
+
+pub fn committed_watermark_tx(tx: &Transaction<'_>) -> Result<i64, StorageError> {
+    read_meta_i64_tx(tx, "committed_watermark")
+}
+
+pub fn processed_watermark_tx(tx: &Transaction<'_>) -> Result<i64, StorageError> {
+    read_meta_i64_tx(tx, "processed_watermark")
+}
+
+pub fn watermark_status_tx(tx: &Transaction<'_>) -> Result<WatermarkStatus, StorageError> {
+    let committed = committed_watermark_tx(tx)?;
+    let processed = processed_watermark_tx(tx)?;
+    Ok(WatermarkStatus {
+        current_watermark: committed,
+        committed_watermark: committed,
+        processed_watermark: processed,
+        lag: committed.saturating_sub(processed),
+    })
+}
+
+pub fn set_committed_watermark_tx(tx: &Transaction<'_>, wm: i64) -> Result<(), StorageError> {
+    set_meta_i64_tx(tx, "current_watermark", wm)?;
+    set_meta_i64_tx(tx, "committed_watermark", wm)
+}
+
+pub fn set_processed_watermark_tx(tx: &Transaction<'_>, wm: i64) -> Result<(), StorageError> {
+    set_meta_i64_tx(tx, "processed_watermark", wm)
+}
+
+/// Synchronously advance committed, current, and processed watermarks together.
+pub fn set_current_watermark_tx(tx: &Transaction<'_>, wm: i64) -> Result<(), StorageError> {
+    set_committed_watermark_tx(tx, wm)?;
+    set_processed_watermark_tx(tx, wm)
 }
 
 /// Validate idempotency, document-entity mapping, version monotonicity, and append immutable history.
@@ -423,6 +486,19 @@ pub fn prepare_and_write_revision_tx(
         ],
     )?;
     let revision_id = tx.last_insert_rowid();
+
+    // Atomically persist lexical segment statistics & postings for live revisions.
+    if !m.tombstone {
+        crate::lexical_segments::index_live_revision_tx(
+            tx,
+            revision_id,
+            &m.document_id,
+            m.entity_id.as_deref(),
+            m.version,
+            new_wm,
+            &m.content,
+        )?;
+    }
 
     for f in &m.facts {
         let (vtype, vbool, vdate, vstr, vint) = encode_fact_columns(f.attribute, f.value.as_ref());

@@ -350,3 +350,307 @@ async fn t09_concurrent_query_registration_and_mutations_stay_consistent() {
     assert_eq!(final_q["processing_watermark"], 8);
     assert_eq!(final_q["confirmed_count"], 8);
 }
+
+#[tokio::test]
+async fn v02_extract_endpoint_and_watermark_status() {
+    let dir = tempdir().unwrap();
+    let engine = Engine::open(dir.path().join("extract_api.db"), EngineConfig::default()).unwrap();
+    let app = build_router(engine);
+
+    let (st, wm0) = send_json(&app, "GET", "/watermark", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(wm0["committed_watermark"], 0);
+    assert_eq!(wm0["processed_watermark"], 0);
+    assert_eq!(wm0["lag"], 0);
+
+    let payload = json!({
+        "document_id": "doc-ext-A",
+        "entity_id": "A",
+        "version": 1,
+        "source_timestamp": "2026-12-18T10:00:00Z",
+        "content": "Supplier A certification_active[2026-01-01..2028-01-01]=true contract_expiry=2027-06-30 country=IN risk_score=pending",
+        "idempotency_key": "ext-a1"
+    });
+    let (st, res) = send_json(&app, "POST", "/documents/extract", Some(payload.clone())).await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(res["extractor_version"], "structured-kv-v1");
+    assert_eq!(res["extracted_fact_count"], 4);
+    assert_eq!(res["mutation"]["receipt"]["watermark"], 1);
+
+    // Identical retry -> 200 OK
+    let (st, dup) = send_json(&app, "POST", "/documents/extract", Some(payload)).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(dup["mutation"]["receipt"]["deduplicated"], true);
+
+    // Malformed recognized schema field -> 422
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/documents/extract",
+        Some(json!({
+            "document_id": "doc-ext-bad",
+            "entity_id": "B",
+            "version": 1,
+            "source_timestamp": "2026-12-18T10:00:00Z",
+            "content": "Supplier B risk_score=999",
+            "idempotency_key": "ext-bad"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "VALUE_OUT_OF_RANGE");
+
+    let (st, q) = send_json(
+        &app,
+        "POST",
+        "/queries",
+        Some(json!({
+            "query_id": "q-ext",
+            "as_of": "2026-12-18",
+            "predicates": [
+                {"field": "certification_active", "op": "eq", "value": true},
+                {"field": "risk_score", "op": "lte", "value": 30}
+            ],
+            "projection": "entities"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(q["confirmed_entities"], json!([]));
+    assert_eq!(q["unresolved_entities"], json!(["A"]));
+}
+
+#[tokio::test]
+async fn t13_extended_validation_pagination_and_conflicts() {
+    let dir = tempdir().unwrap();
+    let engine = Engine::open(dir.path().join("t13_ext.db"), EngineConfig::default()).unwrap();
+    let app = build_router(engine);
+
+    // Invalid search top_k bounds & future watermark
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/search",
+        Some(json!({"text": "hi", "top_k": 0})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "INVALID_TOP_K");
+
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/search",
+        Some(json!({"text": "hi", "top_k": 101})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    let (st, _) = send_json(
+        &app,
+        "POST",
+        "/search",
+        Some(json!({"text": "hi", "top_k": 5, "watermark": 99})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+
+    // Invalid changes query params
+    let (st, _) = send_json(&app, "GET", "/changes?after=abc", None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = send_json(&app, "GET", "/changes?after=-1", None).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    let (st, _) = send_json(&app, "GET", "/changes?limit=0", None).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    let (st, _) = send_json(&app, "GET", "/changes?limit=501", None).await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // Invalid document mutations (duplicate attr, bad risk_score, invalid calendar date, valid_from >= valid_to, lexical with facts, bad tombstone)
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/documents",
+        Some(json!({
+            "document_id": "d-dup", "entity_id": "E1", "version": 1,
+            "source_timestamp": "2026-12-18T09:00:00Z", "content": "abc", "tombstone": false,
+            "facts": [
+                {"attribute": "country", "status": "known", "value": "IN", "span": {"start": 0, "end": 1}},
+                {"attribute": "country", "status": "known", "value": "US", "span": {"start": 1, "end": 2}}
+            ],
+            "extractor_version": "v1", "idempotency_key": "k-dup"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "DUPLICATE_ATTRIBUTE");
+
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/documents",
+        Some(json!({
+            "document_id": "d-bad-int", "entity_id": "E1", "version": 1,
+            "source_timestamp": "2026-12-18T09:00:00Z", "content": "abc", "tombstone": false,
+            "facts": [{"attribute": "risk_score", "status": "known", "value": 101, "span": {"start": 0, "end": 1}}],
+            "extractor_version": "v1", "idempotency_key": "k-bad-int"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "VALUE_OUT_OF_RANGE");
+
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/documents",
+        Some(json!({
+            "document_id": "d-bad-date", "entity_id": "E1", "version": 1,
+            "source_timestamp": "2026-12-18T09:00:00Z", "content": "abc", "tombstone": false,
+            "facts": [{"attribute": "contract_expiry", "status": "known", "value": "2026-02-30", "span": {"start": 0, "end": 1}}],
+            "extractor_version": "v1", "idempotency_key": "k-bad-date"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "INVALID_DATE");
+
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/documents",
+        Some(json!({
+            "document_id": "d-bad-iv", "entity_id": "E1", "version": 1,
+            "source_timestamp": "2026-12-18T09:00:00Z", "content": "abc", "tombstone": false,
+            "facts": [{"attribute": "country", "status": "known", "value": "IN", "span": {"start": 0, "end": 1}, "valid_from": "2026-12-18", "valid_to": "2026-12-18"}],
+            "extractor_version": "v1", "idempotency_key": "k-bad-iv"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "INVALID_VALIDITY_INTERVAL");
+
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/documents",
+        Some(json!({
+            "document_id": "d-lex", "entity_id": null, "version": 1,
+            "source_timestamp": "2026-12-18T09:00:00Z", "content": "abc", "tombstone": false,
+            "facts": [{"attribute": "country", "status": "known", "value": "IN", "span": {"start": 0, "end": 1}}],
+            "extractor_version": "v1", "idempotency_key": "k-lex"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "LEXICAL_DOC_WITH_FACTS");
+
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/documents",
+        Some(json!({
+            "document_id": "d-missing", "entity_id": null, "version": 1,
+            "source_timestamp": "2026-12-18T09:00:00Z", "content": "", "tombstone": true,
+            "facts": [], "extractor_version": "v1", "idempotency_key": "k-tomb"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "TOMBSTONE_FOR_NONEXISTENT_DOCUMENT");
+
+    // Insert 2 valid docs, verify /changes pagination returns whole mutation groups only
+    for i in 1..=2 {
+        let (st, _) = send_json(
+            &app,
+            "POST",
+            "/documents",
+            Some(json!({
+                "document_id": format!("doc-p{i}"), "entity_id": format!("P{i}"), "version": 1,
+                "source_timestamp": "2026-12-18T09:00:00Z", "content": "country=IN", "tombstone": false,
+                "facts": [{"attribute": "country", "status": "known", "value": "IN", "span": {"start": 0, "end": 10}}],
+                "extractor_version": "v1", "idempotency_key": format!("k-p{i}")
+            })),
+        )
+        .await;
+        assert_eq!(st, StatusCode::CREATED);
+    }
+
+    let (st, page1) = send_json(&app, "GET", "/changes?after=0&limit=1", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(page1["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(page1["changes"][0]["watermark"], 1);
+    let (st, page2) = send_json(&app, "GET", "/changes?after=1&limit=1", None).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(page2["changes"].as_array().unwrap().len(), 1);
+    assert_eq!(page2["changes"][0]["watermark"], 2);
+
+    // 409 conflict on stale version & 409 on same query_id with different plan
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/documents",
+        Some(json!({
+            "document_id": "doc-p1", "entity_id": "P1", "version": 1,
+            "source_timestamp": "2026-12-18T09:00:00Z", "content": "country=US", "tombstone": false,
+            "facts": [{"attribute": "country", "status": "known", "value": "US", "span": {"start": 0, "end": 10}}],
+            "extractor_version": "v1", "idempotency_key": "k-p1-stale"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(err["code"], "STALE_VERSION");
+
+    // 17 predicates rejected with TOO_MANY_PREDICATES
+    let preds: Vec<Value> = (0..17)
+        .map(|i| json!({"field": "risk_score", "op": "gte", "value": i}))
+        .collect();
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/queries",
+        Some(json!({"query_id": "too-many", "as_of": "2026-12-18", "predicates": preds, "projection": "entities"})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(err["code"], "TOO_MANY_PREDICATES");
+
+    // Contradictory query is valid and returns 0 confirmed members
+    let (st, cq) = send_json(
+        &app,
+        "POST",
+        "/queries",
+        Some(json!({
+            "query_id": "contra",
+            "as_of": "2026-12-18",
+            "predicates": [
+                {"field": "risk_score", "op": "lt", "value": 10},
+                {"field": "risk_score", "op": "gt", "value": 90}
+            ],
+            "projection": "entities"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CREATED);
+    assert_eq!(cq["confirmed_entities"], json!([]));
+
+    let (st, err) = send_json(
+        &app,
+        "POST",
+        "/queries",
+        Some(json!({
+            "query_id": "contra",
+            "as_of": "2026-12-19",
+            "predicates": [{"field": "risk_score", "op": "lt", "value": 10}],
+            "projection": "entities"
+        })),
+    )
+    .await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(err["code"], "QUERY_PLAN_CONFLICT");
+
+    // Bad watermark query syntax -> 400
+    let (st, _) = send_json(&app, "GET", "/queries/contra?watermark=abc", None).await;
+    assert_eq!(st, StatusCode::BAD_REQUEST);
+    let (st, _) = send_json(&app, "GET", "/queries/contra?watermark=-1", None).await;
+    assert_eq!(st, StatusCode::NOT_FOUND);
+}

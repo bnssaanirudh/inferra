@@ -1,0 +1,53 @@
+{
+  "run_id": "v02-smoke-seed42-selective",
+  "git_commit": "uncommitted",
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "python_version": "3.14.4",
+  "sqlite_version": "3.46.1",
+  "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "seed": 42,
+  "configuration": {
+    "entities": 100,
+    "queries": 10,
+    "revisions": 100,
+    "registry_mode": "selective",
+    "oracle_every": 1
+  },
+  "commands": [
+    [
+      "/home/aniru/.cache/inferra-target/release/inferra",
+      "replay",
+      "--db",
+      "/tmp/inferra_eval_v02-smoke-seed42-selective_69sjqzqx/eval.db",
+      "--workload",
+      "/mnt/c/Users/aniru/Downloads/project aegis/evidence/v02-smoke-seed42-selective/workload/init.jsonl",
+      "--max-queries",
+      "256",
+      "--registry-mode",
+      "selective"
+    ],
+    [
+      "/home/aniru/.cache/inferra-target/release/inferra",
+      "replay",
+      "--db",
+      "/tmp/inferra_eval_v02-smoke-seed42-selective_69sjqzqx/eval.db",
+      "--workload",
+      "/mnt/c/Users/aniru/Downloads/project aegis/evidence/v02-smoke-seed42-selective/workload/stream.jsonl",
+      "--queries",
+      "/mnt/c/Users/aniru/Downloads/project aegis/evidence/v02-smoke-seed42-selective/workload/queries.json",
+      "--max-queries",
+      "256",
+      "--registry-mode",
+      "selective",
+      "--snapshot-every",
+      "1",
+      "--out",
+      "/tmp/inferra_eval_v02-smoke-seed42-selective_69sjqzqx/raw_replay_events.jsonl"
+    ]
+  ],
+  "input_digests_sha256": {
+    "queries.json": "aef49feb36a4e714e5208d9b337be56aab01c520e2c2bfabe113d2f0a1b5132f",
+    "init.jsonl": "1e5a76778eea669f4c6bf717a449df67c424e7ab1d31e0f1b47d28db52660a20",
+    "stream.jsonl": "31f857f0ab2684684265b71b905dbae07a54028d881eae95745b246c2b868c67"
+  }
+}

@@ -37,14 +37,35 @@ jobs:
         run: ./target/release/inferra demo
       - name: Run Python oracle and HTTP e2e tests
         run: INFERRA_BIN=./target/release/inferra python3 -m unittest discover -s tests -v
-      - name: Run seeded smoke evaluation with independent SQL oracle
+      - name: Run seeded smoke evaluations (selective & conservative) with SQL oracle
         run: |
           python3 tools/evaluate.py \
             --binary ./target/release/inferra \
-            --run-id ci-smoke-seed42 \
+            --run-id ci-smoke-seed42-selective \
             --seed 42 \
             --entities 100 \
             --queries 10 \
             --revisions 100 \
+            --registry-mode selective \
             --oracle-every 1
-          (cd evidence/ci-smoke-seed42 && sha256sum -c SHA256SUMS)
+          (cd evidence/ci-smoke-seed42-selective && sha256sum -c SHA256SUMS)
+          python3 tools/evaluate.py \
+            --binary ./target/release/inferra \
+            --run-id ci-smoke-seed42-conservative \
+            --seed 42 \
+            --entities 100 \
+            --queries 10 \
+            --revisions 100 \
+            --registry-mode conservative \
+            --oracle-every 1
+          (cd evidence/ci-smoke-seed42-conservative && sha256sum -c SHA256SUMS)
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    needs: rust-lint-and-test
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build container image
+        run: docker build -t inferra:ci .
+      - name: Run demo smoke test in container
+        run: docker run --rm inferra:ci

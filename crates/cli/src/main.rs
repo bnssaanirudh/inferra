@@ -4,20 +4,40 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 use std::time::Instant;
 
-use clap::{Parser, Subcommand};
+use clap::{Parser, Subcommand, ValueEnum};
 use serde::Serialize;
 
 use inferra_api::serve;
 use inferra_core::{
-    DocumentMutationInput, FactInput, FactStatus, PredicateInput, Projection, Span, TypedQueryInput,
+    direct_scan_bm25, DocumentMutationInput, FactInput, FactStatus, PredicateInput, Projection,
+    Span, TypedQueryInput,
 };
-use inferra_engine::{Engine, EngineConfig, QuerySummary, DEFAULT_MAX_ACTIVE_QUERIES};
+use inferra_engine::{
+    Engine, EngineConfig, MaterializeMode, QuerySummary, RegistryMode, SearchMode,
+    DEFAULT_MAX_ACTIVE_QUERIES,
+};
+use inferra_storage::load_live_documents_at_tx;
+
+#[derive(Debug, Clone, Copy, ValueEnum)]
+enum CliRegistryMode {
+    Conservative,
+    Selective,
+}
+
+impl From<CliRegistryMode> for RegistryMode {
+    fn from(m: CliRegistryMode) -> Self {
+        match m {
+            CliRegistryMode::Conservative => RegistryMode::Conservative,
+            CliRegistryMode::Selective => RegistryMode::Selective,
+        }
+    }
+}
 
 #[derive(Parser)]
 #[command(
     name = "inferra",
     version,
-    about = "Inferra v0.1.0-alpha versioned retrieval & exact query-delta engine"
+    about = "Inferra v0.2.0 versioned retrieval & exact query-delta engine"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -34,6 +54,8 @@ enum Commands {
         listen: SocketAddr,
         #[arg(long, default_value_t = DEFAULT_MAX_ACTIVE_QUERIES)]
         max_queries: usize,
+        #[arg(long, value_enum, default_value_t = CliRegistryMode::Selective)]
+        registry_mode: CliRegistryMode,
     },
     /// Run the end-to-end executable demonstration against a real SQLite engine.
     Demo {
@@ -52,12 +74,14 @@ enum Commands {
         queries: Option<PathBuf>,
         #[arg(long, default_value_t = 256)]
         max_queries: usize,
+        #[arg(long, value_enum, default_value_t = CliRegistryMode::Selective)]
+        registry_mode: CliRegistryMode,
         #[arg(long)]
         out: Option<PathBuf>,
         #[arg(long, default_value_t = 1)]
         snapshot_every: usize,
     },
-    /// Inspect current or historical database state, queries, and changes.
+    /// Inspect current or historical database state, queries, watermarks, and lexical segments.
     Inspect {
         #[arg(long)]
         db: PathBuf,
@@ -67,6 +91,24 @@ enum Commands {
         query_id: Option<String>,
         #[arg(long, default_value_t = 256)]
         max_queries: usize,
+    },
+    /// Losslessly compact persistent lexical BM25 segments into a single segment.
+    Compact {
+        #[arg(long)]
+        db: PathBuf,
+    },
+    /// Benchmark persistent SQLite lexical segments vs snapshot rebuild vs direct scan.
+    BenchLexical {
+        #[arg(long)]
+        db: PathBuf,
+        #[arg(long, default_value = "supplier procurement risk")]
+        query: String,
+        #[arg(long, default_value_t = 10)]
+        top_k: usize,
+        #[arg(long, default_value_t = 25)]
+        iterations: usize,
+        #[arg(long)]
+        compact_first: bool,
     },
 }
 
@@ -80,6 +122,8 @@ struct ReplayEvent {
     deduplicated: bool,
     fallback_all_queries: bool,
     candidate_queries: usize,
+    pruned_by_predicate: usize,
+    skipped_noop_queries: usize,
     reevaluated_queries: usize,
     entity_evaluations: usize,
     apply_ns: u128,
@@ -103,13 +147,15 @@ async fn main() {
             db,
             listen,
             max_queries,
-        } => cmd_serve(db, listen, max_queries).await,
+            registry_mode,
+        } => cmd_serve(db, listen, max_queries, registry_mode.into()).await,
         Commands::Demo { db, json } => cmd_demo(db, json),
         Commands::Replay {
             db,
             workload,
             queries,
             max_queries,
+            registry_mode,
             out,
             snapshot_every,
         } => cmd_replay(
@@ -117,6 +163,7 @@ async fn main() {
             workload,
             queries,
             max_queries,
+            registry_mode.into(),
             out,
             snapshot_every.max(1),
         ),
@@ -126,6 +173,14 @@ async fn main() {
             query_id,
             max_queries,
         } => cmd_inspect(db, watermark, query_id, max_queries),
+        Commands::Compact { db } => cmd_compact(db),
+        Commands::BenchLexical {
+            db,
+            query,
+            top_k,
+            iterations,
+            compact_first,
+        } => cmd_bench_lexical(db, query, top_k, iterations.max(1), compact_first),
     };
 
     if let Err(err) = res {
@@ -138,15 +193,23 @@ async fn cmd_serve(
     db: PathBuf,
     listen: SocketAddr,
     max_queries: usize,
+    registry_mode: RegistryMode,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let engine = Engine::open(
         &db,
         EngineConfig {
             max_active_queries: max_queries,
+            registry_mode,
+            materialize_mode: MaterializeMode::Sync,
+            search_mode: SearchMode::PersistentSegments,
         },
     )?;
     let listener = tokio::net::TcpListener::bind(listen).await?;
-    tracing::info!("inferra listening on http://{listen} (db={})", db.display());
+    tracing::info!(
+        "inferra listening on http://{listen} (db={}, registry_mode={})",
+        db.display(),
+        registry_mode.as_str()
+    );
     serve(listener, engine).await?;
     Ok(())
 }
@@ -361,6 +424,8 @@ fn cmd_demo(db_opt: Option<PathBuf>, json_output: bool) -> Result<(), Box<dyn st
     let reopened = Engine::open(&db_path, EngineConfig::default())?;
     let ans_after_restart = reopened.get_query_answer("eligible-suppliers", None)?;
     let changes = reopened.changes_after(0, 50)?;
+    let wm_status = reopened.watermark_status()?;
+    let seg_stats = reopened.lexical_segment_stats()?;
 
     if json_output {
         let payload = serde_json::json!({
@@ -376,6 +441,8 @@ fn cmd_demo(db_opt: Option<PathBuf>, json_output: bool) -> Result<(), Box<dyn st
                 "doc_c_v2": r_c_v2.receipt.watermark,
                 "doc_c_v3_tombstone": r_c_v3.receipt.watermark,
             },
+            "watermark_status": wm_status,
+            "lexical_segments": seg_stats,
             "steps": steps,
             "search_memo": search_res,
             "after_restart": ans_after_restart,
@@ -383,10 +450,7 @@ fn cmd_demo(db_opt: Option<PathBuf>, json_output: bool) -> Result<(), Box<dyn st
         });
         println!("{}", serde_json::to_string_pretty(&payload)?);
     } else {
-        println!(
-            "Inferra v0.1.0-alpha Executable Demo (db={})",
-            db_path.display()
-        );
+        println!("Inferra v0.2.0 Executable Demo (db={})", db_path.display());
         println!(
             "1. Inserted A (W={}) & B (W={}); registered 'eligible-suppliers' -> confirmed={:?}",
             r_a.receipt.watermark, r_b.receipt.watermark, ans_w2.confirmed_entities
@@ -416,21 +480,26 @@ fn cmd_demo(db_opt: Option<PathBuf>, json_output: bool) -> Result<(), Box<dyn st
             ans_hist_w3.confirmed_entities
         );
         println!(
-            "7. Reopened SQLite DB from disk -> current W={}, confirmed={:?}, change_groups={}",
-            reopened.current_watermark()?,
+            "7. Reopened SQLite DB from disk -> committed_W={}, processed_W={}, lag={}, confirmed={:?}, change_groups={}, segments={}",
+            wm_status.committed_watermark,
+            wm_status.processed_watermark,
+            wm_status.lag,
             ans_after_restart.confirmed_entities,
-            changes.len()
+            changes.len(),
+            seg_stats.segment_count
         );
     }
 
     Ok(())
 }
 
+#[allow(clippy::too_many_arguments)]
 fn cmd_replay(
     db: PathBuf,
     workload: PathBuf,
     queries_path: Option<PathBuf>,
     max_queries: usize,
+    registry_mode: RegistryMode,
     out_path: Option<PathBuf>,
     snapshot_every: usize,
 ) -> Result<(), Box<dyn std::error::Error>> {
@@ -438,6 +507,9 @@ fn cmd_replay(
         &db,
         EngineConfig {
             max_active_queries: max_queries,
+            registry_mode,
+            materialize_mode: MaterializeMode::Sync,
+            search_mode: SearchMode::PersistentSegments,
         },
     )?;
 
@@ -504,6 +576,8 @@ fn cmd_replay(
                 deduplicated: res.receipt.deduplicated,
                 fallback_all_queries: res.fallback_all_queries,
                 candidate_queries: res.candidate_queries,
+                pruned_by_predicate: res.pruned_by_predicate,
+                skipped_noop_queries: res.skipped_noop_queries,
                 reevaluated_queries: res.reevaluated_queries,
                 entity_evaluations: res.entity_evaluations,
                 apply_ns: elapsed_ns,
@@ -519,7 +593,8 @@ fn cmd_replay(
         w.flush()?;
     }
     println!(
-        "replayed {applied} mutations; current_watermark={}",
+        "replayed {applied} mutations (registry_mode={}); current_watermark={}",
+        registry_mode.as_str(),
         engine.current_watermark()?
     );
     Ok(())
@@ -535,9 +610,10 @@ fn cmd_inspect(
         &db,
         EngineConfig {
             max_active_queries: max_queries,
+            ..EngineConfig::default()
         },
     )?;
-    let current_w = engine.current_watermark()?;
+    let wm_status = engine.watermark_status()?;
     if let Some(qid) = query_id {
         let ans = engine.get_query_answer(&qid, watermark)?;
         println!("{}", serde_json::to_string_pretty(&ans)?);
@@ -548,13 +624,105 @@ fn cmd_inspect(
             answers.push(engine.get_query_answer(qid, watermark)?);
         }
         let changes = engine.changes_after(0, 500)?;
+        let seg_stats = engine.lexical_segment_stats()?;
         let out = serde_json::json!({
-            "current_watermark": current_w,
-            "requested_watermark": watermark.unwrap_or(current_w),
+            "current_watermark": wm_status.current_watermark,
+            "watermark_status": wm_status,
+            "lexical_segments": seg_stats,
+            "requested_watermark": watermark.unwrap_or(wm_status.committed_watermark),
             "queries": answers,
             "changes": changes,
         });
         println!("{}", serde_json::to_string_pretty(&out)?);
     }
+    Ok(())
+}
+
+fn cmd_compact(db: PathBuf) -> Result<(), Box<dyn std::error::Error>> {
+    let engine = Engine::open(&db, EngineConfig::default())?;
+    let res = engine.compact_lexical_segments()?;
+    println!("{}", serde_json::to_string_pretty(&res)?);
+    Ok(())
+}
+
+fn cmd_bench_lexical(
+    db: PathBuf,
+    query: String,
+    top_k: usize,
+    iterations: usize,
+    compact_first: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let engine = Engine::open(&db, EngineConfig::default())?;
+    let compaction = if compact_first {
+        Some(engine.compact_lexical_segments()?)
+    } else {
+        None
+    };
+    let stats = engine.lexical_segment_stats()?;
+    let wm = engine.current_watermark()?;
+
+    // Verify exact equivalence against direct_scan_bm25 on the live snapshot.
+    let live_docs = engine
+        .storage()
+        .with_read_tx(|tx| load_live_documents_at_tx(tx, wm))?;
+    let ref_hits = direct_scan_bm25(&live_docs, &query, top_k)?;
+    let seg_first =
+        engine.search_with_mode(&query, top_k, Some(wm), SearchMode::PersistentSegments)?;
+
+    assert_eq!(
+        seg_first.hits.len(),
+        ref_hits.len(),
+        "hit count mismatch vs direct_scan_bm25"
+    );
+    for (a, b) in seg_first.hits.iter().zip(ref_hits.iter()) {
+        assert_eq!(
+            a.document_id, b.document_id,
+            "document_id mismatch vs direct_scan_bm25"
+        );
+        assert!(
+            (a.score - b.score).abs() < 1e-12,
+            "score mismatch vs direct_scan_bm25: {} vs {}",
+            a.score,
+            b.score
+        );
+    }
+
+    let mut seg_times_ms = Vec::with_capacity(iterations);
+    for _ in 0..iterations {
+        let t0 = Instant::now();
+        let _ = engine.search_with_mode(&query, top_k, Some(wm), SearchMode::PersistentSegments)?;
+        seg_times_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    // Measure cold SnapshotRebuild (uncached) latency per iteration.
+    let mut rebuild_times_ms = Vec::with_capacity(iterations);
+    for _ in 0..iterations {
+        let fresh = Engine::open(&db, EngineConfig::default())?;
+        let t0 = Instant::now();
+        let _ = fresh.search_with_mode(&query, top_k, Some(wm), SearchMode::SnapshotRebuild)?;
+        rebuild_times_ms.push(t0.elapsed().as_secs_f64() * 1000.0);
+    }
+
+    seg_times_ms.sort_by(f64::total_cmp);
+    rebuild_times_ms.sort_by(f64::total_cmp);
+    let p50 = |v: &[f64]| v[v.len() / 2];
+    let p95 = |v: &[f64]| v[((v.len() - 1) as f64 * 0.95).round() as usize];
+
+    let out = serde_json::json!({
+        "watermark": wm,
+        "live_documents": live_docs.len(),
+        "query": query,
+        "top_k": top_k,
+        "iterations": iterations,
+        "compaction": compaction,
+        "segment_stats": stats,
+        "direct_scan_equivalence": "ok",
+        "hit_count": seg_first.hits.len(),
+        "persistent_segments_p50_ms": p50(&seg_times_ms),
+        "persistent_segments_p95_ms": p95(&seg_times_ms),
+        "cold_snapshot_rebuild_p50_ms": p50(&rebuild_times_ms),
+        "cold_snapshot_rebuild_p95_ms": p95(&rebuild_times_ms),
+    });
+    println!("{}", serde_json::to_string_pretty(&out)?);
     Ok(())
 }

@@ -7,29 +7,72 @@ use serde::{Deserialize, Serialize};
 use inferra_core::{
     compute_provenance_hash, compute_result_hash, evaluate_entity, validate_search_request,
     Bm25Index, CanonicalQueryPlan, DocumentMutationInput, EntityEvalOutcome, EvidenceRef,
-    FieldName, Projection, QueryAnswer, SearchHit, StoredFact, TypedQueryInput,
-    UnresolvedReasonRef,
+    FactExtractor, FieldName, Projection, QueryAnswer, SearchHit, StoredFact,
+    StructuredKvExtractor, TypedQueryInput, UnresolvedReasonRef,
 };
 use inferra_storage::{
-    current_watermark_tx, load_live_documents_at_tx, load_live_entity_revisions_at_tx,
-    load_persisted_answer_tx, load_query_plan_tx, prepare_and_write_revision_tx,
-    set_current_watermark_tx, ChangeGroup, FailureHook, MutationReceipt, Storage, StorageError,
-    WriteRevisionOutcome,
+    committed_watermark_tx, load_all_query_plans_tx, load_document_revision_at_tx,
+    load_live_documents_at_tx, load_live_entity_revisions_at_tx, load_persisted_answer_tx,
+    load_query_plan_tx, prepare_and_write_revision_tx, processed_watermark_tx,
+    search_persistent_segments_tx, set_committed_watermark_tx, set_processed_watermark_tx,
+    watermark_status_tx, ChangeGroup, FailureHook, MutationReceipt, SegmentCompactionResult,
+    SegmentStats, Storage, StorageError, WatermarkStatus, WriteRevisionOutcome,
 };
+
+use crate::predicate_index::PredicateRefutationIndex;
 
 pub const DEFAULT_MAX_ACTIVE_QUERIES: usize = 32;
 pub const SCOPE_NOTICE: &str =
     "Exact relative to validated SQLite store, explicit as_of date, watermark W, and typed grammar.";
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum RegistryMode {
+    Conservative,
+    #[default]
+    Selective,
+}
+
+impl RegistryMode {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Conservative => "conservative",
+            Self::Selective => "selective",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum MaterializeMode {
+    #[default]
+    Sync,
+    Deferred,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
+#[serde(rename_all = "snake_case")]
+pub enum SearchMode {
+    #[default]
+    PersistentSegments,
+    SnapshotRebuild,
+}
+
 #[derive(Debug, Clone)]
 pub struct EngineConfig {
     pub max_active_queries: usize,
+    pub registry_mode: RegistryMode,
+    pub materialize_mode: MaterializeMode,
+    pub search_mode: SearchMode,
 }
 
 impl Default for EngineConfig {
     fn default() -> Self {
         Self {
             max_active_queries: DEFAULT_MAX_ACTIVE_QUERIES,
+            registry_mode: RegistryMode::Selective,
+            materialize_mode: MaterializeMode::Sync,
+            search_mode: SearchMode::PersistentSegments,
         }
     }
 }
@@ -39,14 +82,48 @@ pub struct MutationApplyResult {
     pub receipt: MutationReceipt,
     pub fallback_all_queries: bool,
     pub candidate_queries: usize,
+    pub pruned_by_predicate: usize,
+    pub skipped_noop_queries: usize,
     pub reevaluated_queries: usize,
     pub entity_evaluations: usize,
+    pub materialized: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractAndIngestInput {
+    pub document_id: String,
+    #[serde(default)]
+    pub entity_id: Option<String>,
+    pub version: i64,
+    pub source_timestamp: String,
+    pub content: String,
+    pub idempotency_key: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ExtractApplyResult {
+    pub extractor_version: String,
+    pub extracted_fact_count: usize,
+    pub mutation: MutationApplyResult,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CatchUpResult {
+    pub previous_processed_watermark: i64,
+    pub new_processed_watermark: i64,
+    pub committed_watermark: i64,
+    pub mutations_materialized: usize,
+    pub total_reevaluated_queries: usize,
+    pub total_entity_evaluations: usize,
+    pub total_pruned_by_predicate: usize,
+    pub total_skipped_noop_queries: usize,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct SearchResponse {
     pub watermark: i64,
     pub total_live_documents: usize,
+    pub search_mode: SearchMode,
     pub hits: Vec<SearchHit>,
 }
 
@@ -67,6 +144,7 @@ pub struct Engine {
     storage: Storage,
     config: EngineConfig,
     lexical_cache: Arc<RwLock<Option<(i64, Bm25Index)>>>,
+    predicate_index: Arc<RwLock<Option<PredicateRefutationIndex>>>,
 }
 
 impl Engine {
@@ -79,6 +157,7 @@ impl Engine {
             storage,
             config,
             lexical_cache: Arc::new(RwLock::new(None)),
+            predicate_index: Arc::new(RwLock::new(None)),
         })
     }
 
@@ -87,6 +166,7 @@ impl Engine {
             storage,
             config,
             lexical_cache: Arc::new(RwLock::new(None)),
+            predicate_index: Arc::new(RwLock::new(None)),
         }
     }
 
@@ -102,11 +182,59 @@ impl Engine {
         self.storage.current_watermark()
     }
 
+    pub fn watermark_status(&self) -> Result<WatermarkStatus, StorageError> {
+        self.storage.watermark_status()
+    }
+
     pub fn set_failure_hook(&self, hook: FailureHook) {
         self.storage.set_failure_hook(hook);
     }
 
-    /// Apply a document mutation atomically with incremental registry & answer maintenance.
+    pub fn compact_lexical_segments(&self) -> Result<SegmentCompactionResult, StorageError> {
+        self.storage.compact_lexical_segments()
+    }
+
+    pub fn lexical_segment_stats(&self) -> Result<SegmentStats, StorageError> {
+        self.storage.lexical_segment_stats()
+    }
+
+    /// Extract structured supplier facts using the deterministic `structured-kv-v1` adapter
+    /// and ingest the resulting revision through the standard validated mutation pipeline.
+    pub fn extract_and_apply_mutation(
+        &self,
+        input: ExtractAndIngestInput,
+    ) -> Result<ExtractApplyResult, StorageError> {
+        let extractor = StructuredKvExtractor;
+        let facts = if input.entity_id.is_some() {
+            extractor.extract(&input.content)?
+        } else {
+            Vec::new()
+        };
+        let extracted_fact_count = facts.len();
+        let mutation_input = DocumentMutationInput {
+            document_id: input.document_id,
+            entity_id: input.entity_id,
+            version: input.version,
+            source_timestamp: input.source_timestamp,
+            content: input.content,
+            tombstone: false,
+            facts,
+            extractor_version: extractor.version().to_owned(),
+            idempotency_key: input.idempotency_key,
+        };
+        let mutation = self.apply_mutation(mutation_input)?;
+        Ok(ExtractApplyResult {
+            extractor_version: extractor.version().to_owned(),
+            extracted_fact_count,
+            mutation,
+        })
+    }
+
+    /// Apply a document mutation atomically with persistent lexical segment indexing.
+    /// In `MaterializeMode::Sync`, also updates typed query answers and advances both
+    /// `committed_watermark` and `processed_watermark` atomically.
+    /// In `MaterializeMode::Deferred`, enqueues the mutation in `mutation_queue` and only
+    /// advances `committed_watermark`, leaving `processed_watermark` until `catch_up*` runs.
     pub fn apply_mutation(
         &self,
         input: DocumentMutationInput,
@@ -120,8 +248,11 @@ impl Engine {
                     receipt,
                     fallback_all_queries: false,
                     candidate_queries: 0,
+                    pruned_by_predicate: 0,
+                    skipped_noop_queries: 0,
                     reevaluated_queries: 0,
                     entity_evaluations: 0,
+                    materialized: true,
                 }),
                 WriteRevisionOutcome::Applied {
                     new_watermark,
@@ -130,169 +261,82 @@ impl Engine {
                 } => {
                     storage.check_failure_hook(FailureHook::BeforeCommitAfterHistoryWrite)?;
 
-                    let new_facts: Vec<StoredFact> =
-                        validated.facts.iter().map(StoredFact::from).collect();
-
-                    let (candidate_ids, fallback_all, base_reason) = match validated.entity_id {
-                        None => (Vec::new(), false, "lexical_only"),
-                        Some(_) => {
-                            let old_live = old_state.as_ref().is_some_and(|s| !s.tombstone);
-                            let new_live = !validated.tombstone;
-
-                            if !old_live && new_live {
-                                let all_ids = load_all_query_ids_tx(tx)?;
-                                let reason = if old_state.is_none() {
-                                    "entity_inserted"
-                                } else {
-                                    "entity_restored"
-                                };
-                                (all_ids, true, reason)
-                            } else if old_live && !new_live {
-                                let all_ids = load_all_query_ids_tx(tx)?;
-                                (all_ids, true, "entity_deleted")
-                            } else if old_live && new_live {
-                                let prev = old_state.as_ref().expect("old_live implies old_state");
-                                let changed = diff_changed_fields(
-                                    &prev.facts,
-                                    &new_facts,
-                                    prev.version != validated.version,
-                                );
-                                let candidates =
-                                    load_candidate_queries_for_fields_tx(tx, &changed)?;
-                                (candidates, false, "fact_or_provenance_delta")
-                            } else {
-                                (Vec::new(), false, "repeated_tombstone")
-                            }
-                        }
-                    };
-
-                    tx.execute(
-                        "INSERT INTO mutations (
-                            watermark, document_id, entity_id, version, tombstone,
-                            fallback_all_queries, candidate_query_count, reevaluated_query_count
-                         ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
-                        params![
-                            new_watermark,
-                            &validated.document_id,
-                            &validated.entity_id,
-                            validated.version,
-                            if validated.tombstone { 1 } else { 0 },
-                            if fallback_all { 1 } else { 0 },
-                            candidate_ids.len() as i64,
-                            candidate_ids.len() as i64
-                        ],
-                    )?;
-
-                    let mut entity_evaluations = 0usize;
-
-                    if let Some(ref eid) = validated.entity_id {
-                        let old_live = old_state.as_ref().is_some_and(|s| !s.tombstone);
-                        let new_live = !validated.tombstone;
-
-                        for qid in &candidate_ids {
-                            let (plan, _) = load_query_plan_tx(tx, qid)?.ok_or_else(|| {
-                                StorageError::Internal(format!("missing plan for query '{qid}'"))
-                            })?;
-                            let prev_answer =
-                                load_persisted_answer_tx(tx, qid)?.ok_or_else(|| {
-                                    StorageError::Internal(format!(
-                                        "missing answer row for query '{qid}'"
-                                    ))
-                                })?;
-
-                            let old_outcome = if old_live {
-                                let prev = old_state.as_ref().unwrap();
-                                entity_evaluations += 1;
-                                Some(evaluate_entity(
-                                    &plan,
-                                    eid,
-                                    &prev.document_id,
-                                    prev.version,
-                                    &prev.facts,
-                                ))
-                            } else {
-                                None
-                            };
-
-                            let new_outcome = if new_live {
-                                entity_evaluations += 1;
-                                Some(evaluate_entity(
-                                    &plan,
-                                    eid,
-                                    &validated.document_id,
-                                    validated.version,
-                                    &new_facts,
-                                ))
-                            } else {
-                                None
-                            };
-
-                            apply_entity_outcome_tx(tx, qid, eid, new_outcome.as_ref())?;
-
-                            let updated =
-                                recompute_query_answer_from_members_tx(tx, &plan, new_watermark)?;
-
-                            let old_kind = outcome_kind(old_outcome.as_ref());
-                            let new_kind = outcome_kind(new_outcome.as_ref());
-                            let membership_changed = (old_kind == OutcomeKind::Confirmed)
-                                != (new_kind == OutcomeKind::Confirmed);
-                            let unresolved_changed = (old_kind == OutcomeKind::Unresolved)
-                                != (new_kind == OutcomeKind::Unresolved);
-                            let provenance_changed =
-                                prev_answer.provenance_hash != updated.provenance_hash;
-
-                            let audit_reason = if !membership_changed
-                                && !unresolved_changed
-                                && !provenance_changed
-                            {
-                                "candidate_no_change"
-                            } else if !membership_changed
-                                && !unresolved_changed
-                                && provenance_changed
-                            {
-                                "provenance_delta"
-                            } else {
-                                base_reason
-                            };
-
+                    match self.config.materialize_mode {
+                        MaterializeMode::Deferred => {
                             tx.execute(
-                                "INSERT INTO query_change_audit (
-                                    watermark, query_id, reevaluated, membership_changed,
-                                    unresolved_changed, provenance_changed, reason,
-                                    old_result_hash, new_result_hash,
-                                    old_provenance_hash, new_provenance_hash
-                                 ) VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                                "INSERT INTO mutations (
+                                    watermark, document_id, entity_id, version, tombstone,
+                                    fallback_all_queries, candidate_query_count, reevaluated_query_count
+                                 ) VALUES (?1, ?2, ?3, ?4, ?5, 0, 0, 0)",
                                 params![
                                     new_watermark,
-                                    qid,
-                                    if membership_changed { 1 } else { 0 },
-                                    if unresolved_changed { 1 } else { 0 },
-                                    if provenance_changed { 1 } else { 0 },
-                                    audit_reason,
-                                    Some(&prev_answer.result_hash),
-                                    &updated.result_hash,
-                                    Some(&prev_answer.provenance_hash),
-                                    &updated.provenance_hash
+                                    &validated.document_id,
+                                    &validated.entity_id,
+                                    validated.version,
+                                    if validated.tombstone { 1 } else { 0 }
                                 ],
                             )?;
+                            tx.execute(
+                                "INSERT INTO mutation_queue (watermark, materialized) VALUES (?1, 0)",
+                                params![new_watermark],
+                            )?;
+                            storage.check_failure_hook(
+                                FailureHook::BeforeCommitAfterAnswerUpdate,
+                            )?;
+                            set_committed_watermark_tx(tx, new_watermark)?;
+
+                            Ok(MutationApplyResult {
+                                receipt,
+                                fallback_all_queries: false,
+                                candidate_queries: 0,
+                                pruned_by_predicate: 0,
+                                skipped_noop_queries: 0,
+                                reevaluated_queries: 0,
+                                entity_evaluations: 0,
+                                materialized: false,
+                            })
+                        }
+                        MaterializeMode::Sync => {
+                            let new_facts: Vec<StoredFact> =
+                                validated.facts.iter().map(StoredFact::from).collect();
+                            let stats = self.materialize_delta_tx(
+                                tx,
+                                new_watermark,
+                                &validated.document_id,
+                                validated.entity_id.as_deref(),
+                                validated.version,
+                                validated.tombstone,
+                                old_state.as_ref(),
+                                &new_facts,
+                                false,
+                            )?;
+                            tx.execute(
+                                "INSERT INTO mutation_queue (watermark, materialized) VALUES (?1, 1)",
+                                params![new_watermark],
+                            )?;
+
+                            storage.check_failure_hook(
+                                FailureHook::BeforeCommitAfterAnswerUpdate,
+                            )?;
+                            set_committed_watermark_tx(tx, new_watermark)?;
+                            set_processed_watermark_tx(tx, new_watermark)?;
+
+                            Ok(MutationApplyResult {
+                                receipt,
+                                fallback_all_queries: stats.fallback_all_queries,
+                                candidate_queries: stats.candidate_queries,
+                                pruned_by_predicate: stats.pruned_by_predicate,
+                                skipped_noop_queries: stats.skipped_noop_queries,
+                                reevaluated_queries: stats.reevaluated_queries,
+                                entity_evaluations: stats.entity_evaluations,
+                                materialized: true,
+                            })
                         }
                     }
-
-                    storage.check_failure_hook(FailureHook::BeforeCommitAfterAnswerUpdate)?;
-                    set_current_watermark_tx(tx, new_watermark)?;
-
-                    Ok(MutationApplyResult {
-                        receipt,
-                        fallback_all_queries: fallback_all,
-                        candidate_queries: candidate_ids.len(),
-                        reevaluated_queries: candidate_ids.len(),
-                        entity_evaluations,
-                    })
                 }
             }
         })?;
 
-        // Invalidate cached lexical index if watermark advanced.
         if !result.receipt.deduplicated {
             if let Ok(mut guard) = self.lexical_cache.write() {
                 *guard = None;
@@ -302,19 +346,381 @@ impl Engine {
         Ok(result)
     }
 
-    /// Register an immutable query plan at current committed watermark W0.
-    /// Returns `(answer, created_now)` where `created_now == false` indicates idempotent match.
+    /// Materialize all queued unmaterialized mutations up to `committed_watermark`.
+    pub fn catch_up(&self) -> Result<CatchUpResult, StorageError> {
+        let committed = self.storage.with_read_tx(committed_watermark_tx)?;
+        self.catch_up_to(committed)
+    }
+
+    /// Materialize queued mutations in ascending watermark order up to `target_watermark`.
+    pub fn catch_up_to(&self, target_watermark: i64) -> Result<CatchUpResult, StorageError> {
+        self.storage.with_write_tx(|tx, storage| {
+            let committed_w = committed_watermark_tx(tx)?;
+            let prev_processed = processed_watermark_tx(tx)?;
+            if target_watermark < prev_processed || target_watermark > committed_w {
+                return Err(StorageError::validation(
+                    "INVALID_CATCHUP_WATERMARK",
+                    format!(
+                        "catch-up target {target_watermark} must be in {prev_processed}..={committed_w}"
+                    ),
+                ));
+            }
+            if target_watermark == prev_processed {
+                return Ok(CatchUpResult {
+                    previous_processed_watermark: prev_processed,
+                    new_processed_watermark: prev_processed,
+                    committed_watermark: committed_w,
+                    mutations_materialized: 0,
+                    total_reevaluated_queries: 0,
+                    total_entity_evaluations: 0,
+                    total_pruned_by_predicate: 0,
+                    total_skipped_noop_queries: 0,
+                });
+            }
+
+            let pending: Vec<(i64, String, Option<String>, i64, bool)> = {
+                let mut stmt = tx.prepare(
+                    "SELECT m.watermark, m.document_id, m.entity_id, m.version, m.tombstone
+                     FROM mutations m
+                     JOIN mutation_queue mq ON mq.watermark = m.watermark
+                     WHERE mq.materialized = 0 AND m.watermark > ?1 AND m.watermark <= ?2
+                     ORDER BY m.watermark ASC",
+                )?;
+                let rows = stmt.query_map(params![prev_processed, target_watermark], |r| {
+                    Ok((
+                        r.get(0)?,
+                        r.get(1)?,
+                        r.get(2)?,
+                        r.get(3)?,
+                        r.get::<_, i64>(4)? != 0,
+                    ))
+                })?;
+                let mut out = Vec::new();
+                for r in rows {
+                    out.push(r?);
+                }
+                out
+            };
+
+            let mut total_reeval = 0usize;
+            let mut total_ent_eval = 0usize;
+            let mut total_pruned = 0usize;
+            let mut total_skipped = 0usize;
+            let mut count = 0usize;
+
+            for (wm, doc_id, eid, ver, tombstone) in pending {
+                let old_state = if wm > 1 {
+                    load_document_revision_at_tx(tx, &doc_id, wm - 1)?
+                } else {
+                    None
+                };
+                let new_state = load_document_revision_at_tx(tx, &doc_id, wm)?
+                    .ok_or_else(|| StorageError::Internal(format!("missing revision for '{doc_id}' at W={wm}")))?;
+
+                let stats = self.materialize_delta_tx(
+                    tx,
+                    wm,
+                    &doc_id,
+                    eid.as_deref(),
+                    ver,
+                    tombstone,
+                    old_state.as_ref(),
+                    &new_state.facts,
+                    true,
+                )?;
+                tx.execute(
+                    "UPDATE mutation_queue SET materialized = 1 WHERE watermark = ?1",
+                    params![wm],
+                )?;
+
+                count += 1;
+                total_reeval += stats.reevaluated_queries;
+                total_ent_eval += stats.entity_evaluations;
+                total_pruned += stats.pruned_by_predicate;
+                total_skipped += stats.skipped_noop_queries;
+            }
+
+            storage.check_failure_hook(FailureHook::BeforeCommitAfterAnswerUpdate)?;
+            set_processed_watermark_tx(tx, target_watermark)?;
+
+            Ok(CatchUpResult {
+                previous_processed_watermark: prev_processed,
+                new_processed_watermark: target_watermark,
+                committed_watermark: committed_w,
+                mutations_materialized: count,
+                total_reevaluated_queries: total_reeval,
+                total_entity_evaluations: total_ent_eval,
+                total_pruned_by_predicate: total_pruned,
+                total_skipped_noop_queries: total_skipped,
+            })
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn materialize_delta_tx(
+        &self,
+        tx: &Transaction<'_>,
+        watermark: i64,
+        document_id: &str,
+        entity_id: Option<&str>,
+        version: i64,
+        tombstone: bool,
+        old_state: Option<&inferra_storage::VisibleRevision>,
+        new_facts: &[StoredFact],
+        update_existing_mutation_row: bool,
+    ) -> Result<MaterializeStats, StorageError> {
+        let mut fallback_all = false;
+        let mut pruned_by_predicate = 0usize;
+        let mut skipped_noop_queries = 0usize;
+        let mut reevaluated_queries = 0usize;
+        let mut entity_evaluations = 0usize;
+        let mut candidate_count = 0usize;
+
+        // Collect candidate work according to RegistryMode.
+        let (candidate_ids, base_reason): (Vec<String>, &'static str) = match entity_id {
+            None => (Vec::new(), "lexical_only"),
+            Some(eid) => {
+                let old_live = old_state.is_some_and(|s| !s.tombstone);
+                let new_live = !tombstone;
+
+                match self.config.registry_mode {
+                    RegistryMode::Conservative => {
+                        if !old_live && new_live {
+                            fallback_all = true;
+                            let all_ids = load_all_query_ids_tx(tx)?;
+                            let reason = if old_state.is_none() {
+                                "entity_inserted"
+                            } else {
+                                "entity_restored"
+                            };
+                            (all_ids, reason)
+                        } else if old_live && !new_live {
+                            fallback_all = true;
+                            (load_all_query_ids_tx(tx)?, "entity_deleted")
+                        } else if old_live && new_live {
+                            let prev = old_state.expect("old_live implies old_state");
+                            let changed = diff_changed_fields(
+                                &prev.facts,
+                                new_facts,
+                                prev.version != version,
+                            );
+                            (
+                                load_candidate_queries_for_fields_tx(tx, &changed)?,
+                                "fact_or_provenance_delta",
+                            )
+                        } else {
+                            (Vec::new(), "repeated_tombstone")
+                        }
+                    }
+                    RegistryMode::Selective => {
+                        if !old_live && new_live {
+                            let pred_idx = self.ensure_predicate_index_tx(tx)?;
+                            let total_q = pred_idx.all_query_ids().count();
+                            let surviving = pred_idx.surviving_queries(new_facts);
+                            pruned_by_predicate = total_q.saturating_sub(surviving.len());
+                            let reason = if old_state.is_none() {
+                                "entity_inserted"
+                            } else {
+                                "entity_restored"
+                            };
+                            (surviving, reason)
+                        } else if old_live && !new_live {
+                            // Reverse membership lookup: only queries holding `eid` as confirmed or
+                            // unresolved can possibly change when `eid` is tombstoned.
+                            let total_q: i64 =
+                                tx.query_row("SELECT COUNT(*) FROM queries", [], |r| r.get(0))?;
+                            let affected = load_queries_holding_entity_tx(tx, eid)?;
+                            pruned_by_predicate = (total_q as usize).saturating_sub(affected.len());
+                            (affected, "entity_deleted")
+                        } else if old_live && new_live {
+                            let prev = old_state.expect("old_live implies old_state");
+                            let changed = diff_changed_fields(
+                                &prev.facts,
+                                new_facts,
+                                prev.version != version,
+                            );
+                            (
+                                load_candidate_queries_for_fields_tx(tx, &changed)?,
+                                "fact_or_provenance_delta",
+                            )
+                        } else {
+                            (Vec::new(), "repeated_tombstone")
+                        }
+                    }
+                }
+            }
+        };
+
+        candidate_count = candidate_count.max(candidate_ids.len());
+
+        if !update_existing_mutation_row {
+            tx.execute(
+                "INSERT INTO mutations (
+                    watermark, document_id, entity_id, version, tombstone,
+                    fallback_all_queries, candidate_query_count, reevaluated_query_count
+                 ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, 0)",
+                params![
+                    watermark,
+                    document_id,
+                    entity_id,
+                    version,
+                    if tombstone { 1 } else { 0 },
+                    if fallback_all { 1 } else { 0 },
+                    candidate_count as i64
+                ],
+            )?;
+        }
+
+        if let Some(eid) = entity_id {
+            let old_live = old_state.is_some_and(|s| !s.tombstone);
+            let new_live = !tombstone;
+
+            for qid in &candidate_ids {
+                let (plan, _) = load_query_plan_tx(tx, qid)?.ok_or_else(|| {
+                    StorageError::Internal(format!("missing plan for query '{qid}'"))
+                })?;
+
+                let old_outcome = if old_live {
+                    let prev = old_state.unwrap();
+                    entity_evaluations += 1;
+                    Some(evaluate_entity(
+                        &plan,
+                        eid,
+                        &prev.document_id,
+                        prev.version,
+                        &prev.facts,
+                    ))
+                } else {
+                    None
+                };
+
+                let new_outcome = if new_live {
+                    entity_evaluations += 1;
+                    Some(evaluate_entity(&plan, eid, document_id, version, new_facts))
+                } else {
+                    None
+                };
+
+                // In Selective mode, skip SQLite table writes, full-member rescans, and audit
+                // noise when the entity outcome is provably unchanged (e.g. NON_MATCH->NON_MATCH,
+                // or identical unresolved reasons).
+                if self.config.registry_mode == RegistryMode::Selective {
+                    let unchanged = match (&old_outcome, &new_outcome) {
+                        (None, None) => true,
+                        (None, Some(EntityEvalOutcome::NonMatch)) => true,
+                        (Some(EntityEvalOutcome::NonMatch), None) => true,
+                        (Some(a), Some(b)) => a == b,
+                        _ => false,
+                    };
+                    if unchanged {
+                        skipped_noop_queries += 1;
+                        continue;
+                    }
+                }
+
+                let prev_answer = load_persisted_answer_tx(tx, qid)?.ok_or_else(|| {
+                    StorageError::Internal(format!("missing answer row for query '{qid}'"))
+                })?;
+
+                apply_entity_outcome_tx(tx, qid, eid, new_outcome.as_ref())?;
+                let updated = recompute_query_answer_from_members_tx(tx, &plan, watermark)?;
+                reevaluated_queries += 1;
+
+                let old_kind = outcome_kind(old_outcome.as_ref());
+                let new_kind = outcome_kind(new_outcome.as_ref());
+                let membership_changed =
+                    (old_kind == OutcomeKind::Confirmed) != (new_kind == OutcomeKind::Confirmed);
+                let unresolved_changed =
+                    (old_kind == OutcomeKind::Unresolved) != (new_kind == OutcomeKind::Unresolved);
+                let provenance_changed = prev_answer.provenance_hash != updated.provenance_hash;
+
+                let audit_reason =
+                    if !membership_changed && !unresolved_changed && !provenance_changed {
+                        "candidate_no_change"
+                    } else if !membership_changed && !unresolved_changed && provenance_changed {
+                        "provenance_delta"
+                    } else {
+                        base_reason
+                    };
+
+                tx.execute(
+                    "INSERT INTO query_change_audit (
+                        watermark, query_id, reevaluated, membership_changed,
+                        unresolved_changed, provenance_changed, reason,
+                        old_result_hash, new_result_hash,
+                        old_provenance_hash, new_provenance_hash
+                     ) VALUES (?1, ?2, 1, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                    params![
+                        watermark,
+                        qid,
+                        if membership_changed { 1 } else { 0 },
+                        if unresolved_changed { 1 } else { 0 },
+                        if provenance_changed { 1 } else { 0 },
+                        audit_reason,
+                        Some(&prev_answer.result_hash),
+                        &updated.result_hash,
+                        Some(&prev_answer.provenance_hash),
+                        &updated.provenance_hash
+                    ],
+                )?;
+            }
+        }
+
+        tx.execute(
+            "UPDATE mutations
+             SET fallback_all_queries = ?1,
+                 candidate_query_count = ?2,
+                 reevaluated_query_count = ?3
+             WHERE watermark = ?4",
+            params![
+                if fallback_all { 1 } else { 0 },
+                candidate_count as i64,
+                reevaluated_queries as i64,
+                watermark
+            ],
+        )?;
+
+        Ok(MaterializeStats {
+            fallback_all_queries: fallback_all,
+            candidate_queries: candidate_count,
+            pruned_by_predicate,
+            skipped_noop_queries,
+            reevaluated_queries,
+            entity_evaluations,
+        })
+    }
+
+    fn ensure_predicate_index_tx(
+        &self,
+        tx: &Transaction<'_>,
+    ) -> Result<PredicateRefutationIndex, StorageError> {
+        if let Ok(guard) = self.predicate_index.read() {
+            if let Some(ref idx) = *guard {
+                return Ok(idx.clone());
+            }
+        }
+        let plans = load_all_query_plans_tx(tx)?;
+        let built = PredicateRefutationIndex::build_from_plans(plans);
+        if let Ok(mut guard) = self.predicate_index.write() {
+            *guard = Some(built.clone());
+        }
+        Ok(built)
+    }
+
+    /// Register an immutable query plan initialized at `processed_watermark` (`W0`).
+    /// Initializing at `processed_watermark` keeps registration consistent even when
+    /// `MaterializeMode::Deferred` has queued lag (`committed_watermark > processed_watermark`).
     pub fn register_query(
         &self,
         input: TypedQueryInput,
     ) -> Result<(QueryAnswer, bool), StorageError> {
         let plan = CanonicalQueryPlan::compile(input)?;
 
-        self.storage.with_write_tx(|tx, _| {
+        let (answer, created) = self.storage.with_write_tx(|tx, _| {
+            let wm_status = watermark_status_tx(tx)?;
             if let Some((existing_plan, _)) = load_query_plan_tx(tx, &plan.query_id)? {
                 if existing_plan.plan_hash == plan.plan_hash {
-                    let current_w = current_watermark_tx(tx)?;
-                    let answer = build_current_answer_tx(tx, &existing_plan, current_w)?;
+                    let answer = build_current_answer_tx(tx, &existing_plan, wm_status)?;
                     return Ok((answer, false));
                 }
                 return Err(StorageError::conflict(
@@ -338,7 +744,7 @@ impl Engine {
                 ));
             }
 
-            let w0 = current_watermark_tx(tx)?;
+            let w0 = wm_status.processed_watermark;
             let preds_json = serde_json::to_string(&plan.predicates)
                 .map_err(|e| StorageError::Internal(format!("serialize predicates: {e}")))?;
 
@@ -375,12 +781,22 @@ impl Engine {
                 apply_entity_outcome_tx(tx, &plan.query_id, eid, Some(&outcome))?;
             }
 
-            let answer = init_query_answer_row_tx(tx, &plan, w0)?;
+            let answer = init_query_answer_row_tx(tx, &plan, wm_status)?;
             Ok((answer, true))
-        })
+        })?;
+
+        if created {
+            if let Ok(mut guard) = self.predicate_index.write() {
+                if let Some(ref mut idx) = *guard {
+                    idx.insert_plan(plan);
+                }
+            }
+        }
+
+        Ok((answer, created))
     }
 
-    /// Retrieve current cached answer or historical snapshot evaluation at watermark W.
+    /// Retrieve current materialized answer or historical snapshot evaluation at watermark W.
     pub fn get_query_answer(
         &self,
         query_id: &str,
@@ -390,22 +806,31 @@ impl Engine {
             let (plan, _) = load_query_plan_tx(tx, query_id)?.ok_or_else(|| {
                 StorageError::not_found("QUERY_NOT_FOUND", format!("query '{query_id}' not found"))
             })?;
-            let current_w = current_watermark_tx(tx)?;
-            let target_w = watermark.unwrap_or(current_w);
+            let wm_status = watermark_status_tx(tx)?;
 
-            if target_w < 0 || target_w > current_w {
-                return Err(StorageError::not_found(
-                    "UNKNOWN_WATERMARK",
-                    format!(
-                        "requested watermark {target_w} is outside valid range 0..={current_w}"
-                    ),
-                ));
-            }
-
-            if target_w == current_w {
-                build_current_answer_tx(tx, &plan, current_w)
-            } else {
-                evaluate_historical_snapshot_tx(tx, &plan, target_w, current_w)
+            match watermark {
+                None => build_current_answer_tx(tx, &plan, wm_status),
+                Some(target_w) => {
+                    if target_w < 0 || target_w > wm_status.committed_watermark {
+                        return Err(StorageError::not_found(
+                            "UNKNOWN_WATERMARK",
+                            format!(
+                                "requested watermark {target_w} is outside valid range 0..={}",
+                                wm_status.committed_watermark
+                            ),
+                        ));
+                    }
+                    if target_w == wm_status.processed_watermark && wm_status.lag == 0 {
+                        build_current_answer_tx(tx, &plan, wm_status)
+                    } else {
+                        evaluate_historical_snapshot_tx(
+                            tx,
+                            &plan,
+                            target_w,
+                            wm_status.processed_watermark,
+                        )
+                    }
+                }
             }
         })
     }
@@ -417,52 +842,78 @@ impl Engine {
         top_k: usize,
         watermark: Option<i64>,
     ) -> Result<SearchResponse, StorageError> {
+        self.search_with_mode(text, top_k, watermark, self.config.search_mode)
+    }
+
+    pub fn search_with_mode(
+        &self,
+        text: &str,
+        top_k: usize,
+        watermark: Option<i64>,
+        mode: SearchMode,
+    ) -> Result<SearchResponse, StorageError> {
         validate_search_request(text, top_k)?;
 
         self.storage.with_read_tx(|tx| {
-            let current_w = current_watermark_tx(tx)?;
-            let target_w = watermark.unwrap_or(current_w);
+            let committed_w = committed_watermark_tx(tx)?;
+            let target_w = watermark.unwrap_or(committed_w);
 
-            if target_w < 0 || target_w > current_w {
+            if target_w < 0 || target_w > committed_w {
                 return Err(StorageError::not_found(
                     "UNKNOWN_WATERMARK",
                     format!(
-                        "requested watermark {target_w} is outside valid range 0..={current_w}"
+                        "requested watermark {target_w} is outside valid range 0..={committed_w}"
                     ),
                 ));
             }
 
-            if target_w == current_w {
-                if let Ok(guard) = self.lexical_cache.read() {
-                    if let Some((cached_w, ref idx)) = *guard {
-                        if cached_w == current_w {
-                            let hits = idx.search(text, top_k)?;
-                            return Ok(SearchResponse {
-                                watermark: target_w,
-                                total_live_documents: idx.doc_count(),
-                                hits,
-                            });
+            match mode {
+                SearchMode::PersistentSegments => {
+                    let (total_live_documents, hits) =
+                        search_persistent_segments_tx(tx, text, top_k, target_w)?;
+                    Ok(SearchResponse {
+                        watermark: target_w,
+                        total_live_documents,
+                        search_mode: SearchMode::PersistentSegments,
+                        hits,
+                    })
+                }
+                SearchMode::SnapshotRebuild => {
+                    if target_w == committed_w {
+                        if let Ok(guard) = self.lexical_cache.read() {
+                            if let Some((cached_w, ref idx)) = *guard {
+                                if cached_w == committed_w {
+                                    let hits = idx.search(text, top_k)?;
+                                    return Ok(SearchResponse {
+                                        watermark: target_w,
+                                        total_live_documents: idx.doc_count(),
+                                        search_mode: SearchMode::SnapshotRebuild,
+                                        hits,
+                                    });
+                                }
+                            }
                         }
                     }
+
+                    let docs = load_live_documents_at_tx(tx, target_w)?;
+                    let idx = Bm25Index::build(docs);
+                    let hits = idx.search(text, top_k)?;
+                    let total_live_documents = idx.doc_count();
+
+                    if target_w == committed_w {
+                        if let Ok(mut guard) = self.lexical_cache.write() {
+                            *guard = Some((committed_w, idx));
+                        }
+                    }
+
+                    Ok(SearchResponse {
+                        watermark: target_w,
+                        total_live_documents,
+                        search_mode: SearchMode::SnapshotRebuild,
+                        hits,
+                    })
                 }
             }
-
-            let docs = load_live_documents_at_tx(tx, target_w)?;
-            let idx = Bm25Index::build(docs);
-            let hits = idx.search(text, top_k)?;
-            let total_live_documents = idx.doc_count();
-
-            if target_w == current_w {
-                if let Ok(mut guard) = self.lexical_cache.write() {
-                    *guard = Some((current_w, idx));
-                }
-            }
-
-            Ok(SearchResponse {
-                watermark: target_w,
-                total_live_documents,
-                hits,
-            })
         })
     }
 
@@ -576,6 +1027,15 @@ impl Engine {
     }
 }
 
+struct MaterializeStats {
+    fallback_all_queries: bool,
+    candidate_queries: usize,
+    pruned_by_predicate: usize,
+    skipped_noop_queries: usize,
+    reevaluated_queries: usize,
+    entity_evaluations: usize,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum OutcomeKind {
     Confirmed,
@@ -615,6 +1075,21 @@ fn diff_changed_fields(
 fn load_all_query_ids_tx(tx: &Transaction<'_>) -> Result<Vec<String>, StorageError> {
     let mut stmt = tx.prepare_cached("SELECT query_id FROM queries ORDER BY query_id ASC")?;
     let rows = stmt.query_map([], |r| r.get::<_, String>(0))?;
+    let mut out = Vec::new();
+    for r in rows {
+        out.push(r?);
+    }
+    Ok(out)
+}
+
+fn load_queries_holding_entity_tx(
+    tx: &Transaction<'_>,
+    entity_id: &str,
+) -> Result<Vec<String>, StorageError> {
+    let mut stmt = tx.prepare_cached(
+        "SELECT query_id FROM query_answer_members WHERE entity_id = ?1 ORDER BY query_id ASC",
+    )?;
+    let rows = stmt.query_map(params![entity_id], |r| r.get::<_, String>(0))?;
     let mut out = Vec::new();
     for r in rows {
         out.push(r?);
@@ -818,8 +1293,9 @@ fn collect_members_from_tables_tx(
 fn init_query_answer_row_tx(
     tx: &Transaction<'_>,
     plan: &CanonicalQueryPlan,
-    w0: i64,
+    wm_status: WatermarkStatus,
 ) -> Result<QueryAnswer, StorageError> {
+    let w0 = wm_status.processed_watermark;
     let state = collect_members_from_tables_tx(tx, plan)?;
     tx.execute(
         "INSERT INTO query_answers (
@@ -836,12 +1312,18 @@ fn init_query_answer_row_tx(
         ],
     )?;
 
+    let freshness = if wm_status.lag > 0 {
+        "stale_lagging"
+    } else {
+        "current"
+    };
+
     Ok(format_query_answer(
         plan,
         w0,
         w0,
         w0,
-        "current",
+        freshness,
         state.confirmed,
         state.unresolved,
         state.evidence,
@@ -880,17 +1362,22 @@ fn recompute_query_answer_from_members_tx(
 fn build_current_answer_tx(
     tx: &Transaction<'_>,
     plan: &CanonicalQueryPlan,
-    current_w: i64,
+    wm_status: WatermarkStatus,
 ) -> Result<QueryAnswer, StorageError> {
     let persisted = load_persisted_answer_tx(tx, &plan.query_id)?.ok_or_else(|| {
         StorageError::Internal(format!("missing persisted answer for '{}'", plan.query_id))
     })?;
+    let freshness = if wm_status.lag > 0 {
+        "stale_lagging"
+    } else {
+        "current"
+    };
     Ok(format_query_answer(
         plan,
-        current_w,
-        current_w,
+        wm_status.processed_watermark,
+        wm_status.processed_watermark,
         persisted.last_evaluated_watermark,
-        "current",
+        freshness,
         persisted.confirmed_entities,
         persisted.unresolved_entities,
         persisted.evidence,
@@ -904,7 +1391,7 @@ fn evaluate_historical_snapshot_tx(
     tx: &Transaction<'_>,
     plan: &CanonicalQueryPlan,
     target_w: i64,
-    current_w: i64,
+    processing_w: i64,
 ) -> Result<QueryAnswer, StorageError> {
     let live_entities = load_live_entity_revisions_at_tx(tx, target_w)?;
     let mut confirmed = Vec::new();
@@ -940,7 +1427,7 @@ fn evaluate_historical_snapshot_tx(
 
     Ok(format_query_answer(
         plan,
-        current_w,
+        processing_w,
         target_w,
         target_w,
         "historical_snapshot",

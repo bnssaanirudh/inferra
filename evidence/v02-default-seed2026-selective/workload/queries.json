@@ -1,0 +1,1932 @@
+[
+  {
+    "query_id": "eligible-suppliers",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2026-12-18"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-001",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 10
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-04-24"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-002",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-01-10"
+      },
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 54
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-003",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "US"
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2027-05-02"
+      },
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 57
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-004",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 64
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2027-04-01"
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "SG"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-005",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-06-02"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-006",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 28
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-007",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "SG"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-008",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 47
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-01-25"
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "US"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-009",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 69
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-03-28"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": true
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "DE"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-010",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 43
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-011",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 18
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "JP"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-012",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-05-28"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-013",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 25
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "SG"
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2027-01-25"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-014",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "GB"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-015",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-04-17"
+      },
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 74
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-016",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 27
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-017",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 35
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-02-22"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-018",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "IN"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-019",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "IN"
+      },
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 69
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-04-13"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-020",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 80
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "IN"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-021",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 71
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-022",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-05-02"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-023",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-01-04"
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "JP"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-024",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": true
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-01-24"
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "JP"
+      },
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 69
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-025",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 77
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2027-06-09"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-026",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-027",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-04-10"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-028",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2027-04-11"
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "IN"
+      },
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 22
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-029",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "GB"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-030",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "SG"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-031",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "IN"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2027-06-04"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-032",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-033",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 90
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-05-04"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-034",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-03-07"
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "SG"
+      },
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 59
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-035",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "DE"
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-05-23"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-036",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "SG"
+      },
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 24
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2026-12-18"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-037",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "DE"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-02-22"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-038",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-04-05"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-039",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 43
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-040",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 76
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-041",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "US"
+      },
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 29
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-042",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "DE"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-04-30"
+      },
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 70
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-043",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2026-12-27"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 62
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-044",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2026-12-23"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-045",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "JP"
+      },
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 78
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-046",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 80
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-047",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "SG"
+      },
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 55
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-048",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2027-03-06"
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "GB"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 79
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-049",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 57
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-050",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-04-23"
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "IN"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-051",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "DE"
+      },
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 73
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2026-12-18"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-052",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "DE"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": true
+      },
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 51
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2027-03-08"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-053",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 38
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2027-05-13"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "US"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-054",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2026-12-18"
+      },
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 66
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "US"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": true
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-055",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-04-29"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-056",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "DE"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-057",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2026-12-03"
+      },
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 11
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "SG"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": true
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-058",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 38
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-04-29"
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "DE"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-059",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "IN"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 69
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-060",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "GB"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-061",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 75
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "DE"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-062",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 42
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2026-11-27"
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "IN"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-063",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "DE"
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-03-29"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": true
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-064",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 75
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-065",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 76
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "JP"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-066",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "GB"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-067",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-03-07"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-068",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "US"
+      },
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 51
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-069",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2026-12-21"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "US"
+      },
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 44
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-070",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-01-04"
+      },
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 29
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-071",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "SG"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-072",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 29
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-073",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2026-12-12"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-074",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "IN"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      },
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 31
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-075",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 30
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-076",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-04-10"
+      },
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 37
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "IN"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-077",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-01-09"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "SG"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-078",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "IN"
+      },
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 76
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2027-03-15"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-079",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-02-17"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": true
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "DE"
+      },
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 69
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-080",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-04-18"
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "SG"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-081",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 68
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-082",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      },
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 21
+      },
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2026-12-31"
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "IN"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-083",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": true
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-084",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-02-28"
+      },
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 50
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "IN"
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": true
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-085",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 85
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": false
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-086",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 59
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-087",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 47
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-088",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "SG"
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-03-31"
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-089",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lt",
+        "value": "2027-03-15"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-090",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "gt",
+        "value": 10
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-091",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-02-21"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-092",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": false
+      },
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 14
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-093",
+    "as_of": "2026-12-01",
+    "predicates": [
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": true
+      },
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 18
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-01-28"
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "DE"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-094",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "gte",
+        "value": 19
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-095",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "gte",
+        "value": "2027-06-15"
+      },
+      {
+        "field": "risk_score",
+        "op": "eq",
+        "value": 55
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-096",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 62
+      },
+      {
+        "field": "certification_active",
+        "op": "ne",
+        "value": true
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "GB"
+      },
+      {
+        "field": "contract_expiry",
+        "op": "gt",
+        "value": "2027-04-26"
+      }
+    ],
+    "projection": "count"
+  },
+  {
+    "query_id": "q-097",
+    "as_of": "2026-12-18",
+    "predicates": [
+      {
+        "field": "contract_expiry",
+        "op": "lte",
+        "value": "2027-01-08"
+      },
+      {
+        "field": "country",
+        "op": "ne",
+        "value": "DE"
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-098",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lte",
+        "value": 54
+      },
+      {
+        "field": "certification_active",
+        "op": "eq",
+        "value": true
+      }
+    ],
+    "projection": "entities"
+  },
+  {
+    "query_id": "q-099",
+    "as_of": "2027-01-15",
+    "predicates": [
+      {
+        "field": "risk_score",
+        "op": "lt",
+        "value": 51
+      },
+      {
+        "field": "country",
+        "op": "eq",
+        "value": "JP"
+      }
+    ],
+    "projection": "count"
+  }
+]

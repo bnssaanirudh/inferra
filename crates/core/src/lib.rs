@@ -1,9 +1,11 @@
 pub mod error;
+pub mod extract;
 pub mod lexical;
 pub mod query;
 pub mod schema;
 
 pub use error::CoreError;
+pub use extract::{FactExtractor, StructuredKvExtractor, STRUCTURED_KV_EXTRACTOR_VERSION};
 pub use lexical::{
     direct_scan_bm25, tokenize, validate_search_request, Bm25Index, LiveDocument, SearchHit,
     BM25_B, BM25_K1, MAX_SEARCH_QUERY_BYTES, MAX_TOP_K,

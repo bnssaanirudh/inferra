@@ -1,0 +1,61 @@
+{
+  "run_id": "v02-stress-10k-lexical",
+  "generated_at_utc": "2026-12-19T10:05:13Z",
+  "git_commit": "uncommitted",
+  "platform": "Linux-6.6.87.2-microsoft-standard-WSL2-x86_64-with-glibc2.43",
+  "python_version": "3.14.4",
+  "sqlite_version": "3.46.1",
+  "rustc_version": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+  "target_entities": 10000,
+  "queries": 20,
+  "stream_revisions": 200,
+  "ingest_wall_s": 34.3916,
+  "db_size_bytes": 63414272,
+  "before_compaction": {
+    "cold_snapshot_rebuild_p50_ms": 58.447929,
+    "cold_snapshot_rebuild_p95_ms": 72.434631,
+    "compaction": null,
+    "direct_scan_equivalence": "ok",
+    "hit_count": 10,
+    "iterations": 25,
+    "live_documents": 10019,
+    "persistent_segments_p50_ms": 57.126669,
+    "persistent_segments_p95_ms": 70.985961,
+    "query": "supplier certification contract",
+    "segment_stats": {
+      "compacted_segments": 0,
+      "doc_stats_rows": 10122,
+      "postings_rows": 144784,
+      "segment_count": 10122,
+      "uncompacted_segments": 10122
+    },
+    "top_k": 10,
+    "watermark": 10128
+  },
+  "after_compaction": {
+    "cold_snapshot_rebuild_p50_ms": 69.023428,
+    "cold_snapshot_rebuild_p95_ms": 120.34550300000001,
+    "compaction": {
+      "docs_indexed": 10122,
+      "postings_count": 144784,
+      "segments_after": 1,
+      "segments_before": 10122
+    },
+    "direct_scan_equivalence": "ok",
+    "hit_count": 10,
+    "iterations": 25,
+    "live_documents": 10019,
+    "persistent_segments_p50_ms": 59.729105999999994,
+    "persistent_segments_p95_ms": 104.816605,
+    "query": "supplier certification contract",
+    "segment_stats": {
+      "compacted_segments": 1,
+      "doc_stats_rows": 10122,
+      "postings_rows": 144784,
+      "segment_count": 1,
+      "uncompacted_segments": 0
+    },
+    "top_k": 10,
+    "watermark": 10128
+  }
+}

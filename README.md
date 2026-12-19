@@ -1,56 +1,82 @@
-# Inferra (`v0.1.0-alpha`)
+# Inferra (`v0.2.0`)
 
 **Owner:** Badampudi Agasthya Anirudh · VIT Vellore  
-**Reference Specification:** [Inferra_Implementation_01.md](Inferra_Implementation_01.md)
+**Reference Specification:** [Inferra_Implementation_01.md](Inferra_Implementation_01.md)  
+**Repository:** https://github.com/bnssaanirudh/inferra
 
-Inferra is a Rust-first versioned lexical retrieval and exact typed-query engine backed by SQLite. It detects when a previously valid query answer becomes incomplete after the corpus changes—including when a newly qualifying entity enters the corpus without altering any previously cited document.
+Inferra is a Rust-first versioned lexical retrieval and exact typed-query engine backed by SQLite (`rusqlite 0.44` / bundled `libsqlite3-sys 0.41`). It detects when a previously valid query answer becomes incomplete after the corpus changes—including when a newly qualifying entity enters the corpus without altering any previously cited document.
+
+## Key Capabilities (`v0.2.0`)
+
+- **Immutable Version History & Temporal Separation**: Strictly separates ingestion watermark `W`, caller-supplied `source_timestamp`, and query-required `as_of` validity (`[valid_from, valid_to)` half-open intervals), with tombstones, restores, 1:1 `document_id <-> entity_id` mapping, and canonical idempotency fingerprints.
+- **Exact Three-Valued Typed Queries**: Kleene 3VL (`TRUE` / `FALSE` / `UNKNOWN`) over the frozen 4-field supplier schema with explicit `missing_fact` / `explicit_unknown` / `out_of_validity` provenance, canonical `plan_hash`, `result_hash`, and `provenance_hash`.
+- **Sound Selective Registry (`RegistryMode::Selective`, default)**: Combines a validity-aware `PredicateRefutationIndex` (insert/restore pruning), reverse-membership lookups (tombstone delete pruning), and skip-no-op maintenance (eliminating unchanged SQLite writes and audit rows), benchmarked head-to-head against `RegistryMode::Conservative`.
+- **Persistent Segmented Lexical BM25 (`schema_version = 2`)**: Atomically persists token lengths and term-frequency postings inside SQLite (`lexical_segments`, `lexical_doc_stats`, `lexical_postings`) with lossless compaction (`inferra compact`) and exact equivalence to `direct_scan_bm25` across live and historical `W`.
+- **Deterministic Extraction Adapter (`structured-kv-v1`)**: `POST /documents/extract` parses explicit `key=value` tokens (including `[valid_from..valid_to]` intervals and `unknown`/`pending`/`?`) with exact UTF-8 byte spans. *Not* a general NLP or LLM extractor.
+- **Dual Queue/Processing Watermarks**: Tracks `committed_watermark`, `processed_watermark`, and `lag` in `GET /health` and `GET /watermark`, with `MaterializeMode::Deferred` + `catch_up()` reporting `freshness: "stale_lagging"` until caught up.
+- **Independent SQL Oracle**: [tools/oracle.py](tools/oracle.py) queries only `revisions` and `revision_facts` using parameterized SQL window functions and `CASE` 3VL logic with static field/operator allowlists.
 
 ## Quick Start (Clean Checkout)
 
 ```bash
-# 1. Lint, format check, and run all Rust unit/integration tests
+# 1. Format check, Clippy, Rust tests (23 tests incl. proptest), and release build
 cargo fmt --all -- --check
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
-
-# 2. Build the release binary
 cargo build --release --bin inferra
 
-# 3. Run the executable end-to-end demo (fresh temp SQLite DB)
+# 2. Run the executable end-to-end demo (fresh temp SQLite DB)
 ./target/release/inferra demo
 
-# 4. Run Python manual-fixture, independent SQL oracle, and HTTP restart tests
+# 3. Run Python manual-fixture, independent SQL oracle, and HTTP restart tests
 INFERRA_BIN=./target/release/inferra python3 -m unittest discover -s tests -v
 
-# 5. Start the localhost HTTP server (default 127.0.0.1:8080)
-./target/release/inferra serve --db ./inferra.db --listen 127.0.0.1:8080
+# 4. Start the localhost HTTP server (default 127.0.0.1:8080, selective mode)
+./target/release/inferra serve --db ./inferra.db --listen 127.0.0.1:8080 --registry-mode selective
+
+# 5. Compact persistent lexical segments or benchmark against direct scan
+./target/release/inferra compact --db ./inferra.db
+./target/release/inferra bench-lexical --db ./inferra.db --query "supplier certification" --iterations 25 --compact-first
 ```
 
-## Architecture & Documentation
+## Documentation
 
-- [docs/architecture.md](docs/architecture.md): Crate boundaries, write/read/snapshot data flow, lexical rebuild tradeoff
-- [docs/semantics.md](docs/semantics.md): Ingestion watermark `W` vs `source_timestamp` vs `as_of`, tombstones, 3-valued logic, BM25, canonical hashing
-- [docs/api.md](docs/api.md): HTTP endpoints, structured errors, bounded inputs, CLI commands
+- [docs/architecture.md](docs/architecture.md): Crate boundaries, write/read/snapshot data flow, selective vs conservative registry
+- [docs/semantics.md](docs/semantics.md): Ingestion watermark `W` vs `source_timestamp` vs `as_of`, tombstones, 3VL, BM25, canonical hashing
+- [docs/api.md](docs/api.md) & [docs/openapi.yaml](docs/openapi.yaml): HTTP API, OpenAPI 3.1 contract, structured errors, CLI commands
 - [docs/threat-model.md](docs/threat-model.md): Localhost boundary, SQL parameterization/allowlisting, input bounds
-- [docs/limitations.md](docs/limitations.md): Explicit scope exclusions and v0.1 boundaries
-- [docs/implementation-log.md](docs/implementation-log.md): Milestone log and deviations
+- [docs/limitations.md](docs/limitations.md): Explicit scope exclusions and measured scaling boundaries
+- [docs/implementation-log.md](docs/implementation-log.md): Milestone history, security fix, incidents, and deviations
 
 ## Measured Evaluation Results (WSL2 Ubuntu Linux, Release Binary)
 
-Evaluated using [tools/evaluate.py](tools/evaluate.py) and [tools/oracle.py](tools/oracle.py) against an independent parameterized SQL oracle over `revisions` and `revision_facts`:
+### A. Matched `v0.2.0` Head-to-Head (`seed=2026`, `1,000` entities / `100` queries / `1,000` revisions, `860` created)
 
-| Run ID | Scale (`entities / queries / rev_stream`) | Inferra vs SQL Oracle Mismatches | Inferra Entity Evals | Full-Refresh Entity Evals | Citation-Only Membership Misses | Inferra `apply_mutation` p50 / p95 | Single-Query Read p50 / p95 |
-|---|---|---:|---:|---:|---:|---:|---:|
-| `smoke-seed17` | `100 / 10 / 100` (77 created) | `0 / 1,000` | `1,274` | `68,270` | `344 / 980` (`156` unseen inserts) | `2.09 ms / 3.35 ms` | `0.36 ms / 0.79 ms` |
-| `smoke-seed42-fixed` | `100 / 10 / 100` (79 created) | `0 / 1,000` | `1,422` | `63,220` | `296 / 960` (`105` unseen inserts) | `1.83 ms / 3.11 ms` | `0.36 ms / 0.65 ms` |
-| `default-seed2026` | `1,000 / 100 / 1,000` (860 created) | `0 / 10,999` | `130,180` | `65,021,100` | `51,089 / 96,400` (`21,959` unseen inserts) | `54.41 ms / 95.39 ms` | `1.10 ms / 1.999 ms` |
+| System / Mode | Inferra vs SQL Oracle Mismatches | Fallbacks | Pruned by Predicate | Skipped No-Op | Reevals (vs `29,883` changes) | Entity Evals (vs `65,021,100` full) | `apply` p50 / p95 | DB Size |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `v02-default-seed2026-conservative` | `0 / 10,999` | `460` | `0` | `0` | `88,090` | `130,180` | `66.67 ms / 129.12 ms` | `39,145,472 B` |
+| `v02-default-seed2026-selective` | **`0 / 10,999`** | **`0`** | **`32,163`** | **`26,044`** | **`29,883`** | **`98,017`** | **`32.18 ms / 73.30 ms`** | **`19,947,520 B`** |
+| Citation-only baseline (`deliberately_incomplete`) | `51,089 / 96,400` membership misses (`21,959` unseen inserts) | — | — | — | `8,682` | — | — | — |
 
-- Evidence artifacts (`manifest.json`, `events.jsonl`, `mismatches.jsonl`, `summary.json`, `timing.csv`, `README.md`, `SHA256SUMS`) are checked into [evidence/](evidence/).
-- A retained pre-fix failed run (`evidence/smoke-seed42`, `32 / 1,000` mismatches) is preserved per spec to record a diagnosed bug in `inferra replay` logging (`receipt_watermark` vs `current_watermark` on idempotent retries), resolved prior to `smoke-seed42-fixed`.
-- Note: Zero observed oracle mismatches across tested checkpoints demonstrates agreement under those seeded workloads, not universal formal verification.
+### B. `v0.2.0` Smoke Runs (`100` entities / `10` queries / `100` revisions, `--oracle-every 1`)
 
-## Design Targets vs. Remaining Limits
+| Run ID | Inferra vs SQL Oracle | Fallbacks | Pruned / Skipped | Reevals | Entity Evals (vs Full) | Citation-Only Membership Misses | `apply` p50 / p95 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| `v02-smoke-seed17-selective` | `0 / 1,000` | `0` | `321 / 243` | `323` | `953` (vs `68,270`) | `344 / 980` (`156` unseen) | `1.03 ms / 1.88 ms` |
+| `v02-smoke-seed42-selective` | `0 / 1,000` | `0` | `268 / 337` | `281` | `1,154` (vs `63,220`) | `296 / 960` (`105` unseen) | `0.81 ms / 1.76 ms` |
 
-- **Measured & Verified (`v0.1.0-alpha`)**: Deterministic BM25 equivalence against direct scan (`T10`), Kleene 3-valued logic with half-open `[valid_from, valid_to)` intervals (`T05`–`T06`), atomic rollback on injected failure (`T08`), idempotency/version/plan conflict rejection (`T07`, `T09`), conservative registry detection of unseen qualifying `C` and provenance-only updates (`T02`, `T03`, `T11`), bounded HTTP validation (`T13`), and baseline comparison (`T14`).
-- **Remaining Limits**: Frozen 4-field supplier schema, single authoritative document per entity, conjunction-only queries, in-snapshot BM25 construction (no persistent postings segments yet), single-writer SQLite lock, no auth/TLS (localhost only), and no dense/neural retrieval or LLM extraction.
-- **Container Packaging**: [Dockerfile](Dockerfile) is provided and matches CI dependencies, but Docker image build/smoke execution was not run locally because the Docker Desktop Linux daemon (`dockerDesktopLinuxEngine`) was stopped in this environment.
+### C. `10k` Persistent Lexical Segment Stress (`v02-stress-10k-lexical`)
+
+- `10,019` live docs (`10,122` indexed revisions, `144,784` postings rows, DB size `63,414,272 B`, ingest `34.39 s`).
+- Lossless compaction: `10,122 -> 1` segment; `direct_scan_equivalence = "ok"` both before and after compaction.
+- Broad 3-term query (`"supplier certification contract"`, matching nearly all 10k docs, 25 iterations):
+  - Before compaction: persistent segments `p50=57.13 ms / p95=70.99 ms` vs cold snapshot rebuild `p50=58.45 ms / p95=72.43 ms`.
+  - After compaction: persistent segments `p50=59.73 ms / p95=104.82 ms` vs cold snapshot rebuild `p50=69.02 ms / p95=120.35 ms`.
+
+Historical `v0.1.0-alpha` runs (`smoke-seed17`, `smoke-seed42-fixed`, `default-seed2026`, and retained pre-fix diagnostic run `smoke-seed42`) are preserved in [evidence/](evidence/) with verified `SHA256SUMS`. Zero observed mismatches demonstrate agreement on the tested workloads, not universal formal proof.
+
+## Security & Remaining Limits
+
+- **`cargo audit`**: `0` security vulnerabilities after upgrading `rusqlite` `0.32.1 -> 0.44.0` (`libsqlite3-sys 0.41.0`, resolving `RUSTSEC-2026-0459` / CVE-2026-119375). One informational unmaintained warning remains for `chrono 0.4.46` (`RUSTSEC-2026-0543`, no patched release available).
+- **Local Docker validation**: [Dockerfile](Dockerfile) is included and wired into `.github/workflows/ci.yml` (`docker-smoke` job), but was not built locally because the Windows `com.docker.service` daemon was stopped in this environment.
+- **Explicitly out of scope**: Dense/neural retrieval, HNSW, PyTorch training, BEIR SciFact evaluation, general NLP/LLM extraction, arbitrary Boolean logic/joins, distributed consensus, and production auth/TLS.

@@ -64,6 +64,12 @@ def main() -> None:
     parser.add_argument("--queries", type=int, default=10)
     parser.add_argument("--revisions", type=int, default=100)
     parser.add_argument(
+        "--registry-mode",
+        type=str,
+        choices=["conservative", "selective"],
+        default="selective",
+    )
+    parser.add_argument(
         "--oracle-every",
         type=int,
         default=1,
@@ -99,6 +105,8 @@ def main() -> None:
         str(work_dir / "init.jsonl"),
         "--max-queries",
         str(max_q),
+        "--registry-mode",
+        args.registry_mode,
     ]
     _, _, _, init_wall_s = run_cmd(init_cmd, repo_root)
 
@@ -114,6 +122,8 @@ def main() -> None:
         str(work_dir / "queries.json"),
         "--max-queries",
         str(max_q),
+        "--registry-mode",
+        args.registry_mode,
         "--snapshot-every",
         str(args.oracle_every),
         "--out",
@@ -176,6 +186,8 @@ def main() -> None:
     inferra_oracle_checks = 0
     inferra_exact_mismatches = 0
     total_candidate_queries = 0
+    total_pruned_by_predicate = 0
+    total_skipped_noop_queries = 0
     total_reevaluated_queries = 0
     total_entity_evals = 0
     total_fallbacks = 0
@@ -233,6 +245,8 @@ def main() -> None:
 
         if not dedup:
             total_candidate_queries += ev["candidate_queries"]
+            total_pruned_by_predicate += ev.get("pruned_by_predicate", 0)
+            total_skipped_noop_queries += ev.get("skipped_noop_queries", 0)
             total_reevaluated_queries += ev["reevaluated_queries"]
             total_entity_evals += ev["entity_evaluations"]
             if ev["fallback_all_queries"]:
@@ -423,10 +437,13 @@ def main() -> None:
             ),
             "note": "Zero observed mismatches across tested checkpoints is evidence under this workload, not universal proof.",
         },
-        "inferra_conservative_registry": {
+        "inferra_registry": {
+            "registry_mode": args.registry_mode,
             "wall_time_init_s": round(init_wall_s, 4),
             "wall_time_stream_s": round(stream_wall_s, 4),
             "total_candidate_queries": total_candidate_queries,
+            "total_pruned_by_predicate": total_pruned_by_predicate,
+            "total_skipped_noop_queries": total_skipped_noop_queries,
             "total_reevaluated_queries": total_reevaluated_queries,
             "total_entity_evaluations": total_entity_evals,
             "universe_change_fallbacks": total_fallbacks,
@@ -471,6 +488,7 @@ def main() -> None:
             "entities": args.entities,
             "queries": args.queries,
             "revisions": args.revisions,
+            "registry_mode": args.registry_mode,
             "oracle_every": args.oracle_every,
         },
         "commands": [init_cmd, stream_cmd],
@@ -484,12 +502,13 @@ def main() -> None:
 
     readme_txt = f"""# Evidence Run: {args.run_id}
 
-- **Seed**: `{args.seed}` (`entities={args.entities}`, `queries={args.queries}`, `revisions={args.revisions}`)
+- **Seed**: `{args.seed}` (`entities={args.entities}`, `queries={args.queries}`, `revisions={args.revisions}`, `registry_mode={args.registry_mode}`)
 - **Inferra vs Independent SQL Oracle**: `{inferra_exact_mismatches} / {inferra_oracle_checks}` exact-track mismatches
-- **Inferra Conservative Registry Work**: `reevaluated_queries={total_reevaluated_queries}`, `entity_evaluations={total_entity_evals}`, `fallbacks={total_fallbacks}`
+- **Inferra Registry Work**: `candidate={total_candidate_queries}`, `pruned_by_predicate={total_pruned_by_predicate}`, `skipped_noop={total_skipped_noop_queries}`, `reevaluated_queries={total_reevaluated_queries}`, `entity_evaluations={total_entity_evals}`, `fallbacks={total_fallbacks}`
 - **Exhaustive Full-Refresh Work**: `query_evaluations={full_refresh_query_evals}`, `entity_evaluations={full_refresh_entity_evals}`
 - **Citation-Only Baseline (deliberately incomplete)**: `membership_misses={citation_only_membership_misses}/{citation_only_total_checks}`, `unresolved_misses={citation_only_unresolved_misses}/{citation_only_total_checks}`, `provenance_misses={citation_only_provenance_misses}/{citation_only_total_checks}`, `unseen_insertion_membership_misses={citation_only_unseen_insertion_misses}`
-- **Update Latency (`apply_mutation`)**: `p50={summary['inferra_conservative_registry']['apply_latency_p50_ms']} ms`, `p95={summary['inferra_conservative_registry']['apply_latency_p95_ms']} ms`
+- **Update Latency (`apply_mutation`)**: `p50={summary['inferra_registry']['apply_latency_p50_ms']} ms`, `p95={summary['inferra_registry']['apply_latency_p95_ms']} ms`
+- **Single-Query Read Latency**: `p50={summary['inferra_registry']['single_query_read_p50_ms']} ms`, `p95={summary['inferra_registry']['single_query_read_p95_ms']} ms`
 - **DB Size**: `{db_size_bytes}` bytes
 """
     (evidence_dir / "README.md").write_text(readme_txt, encoding="utf-8")

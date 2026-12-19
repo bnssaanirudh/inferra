@@ -1,0 +1,49 @@
+{
+  "run_id": "v02-default-seed2026-conservative",
+  "generated_at_utc": "2026-12-19T10:09:00Z",
+  "workload": {
+    "seed": 2026,
+    "total_entities_created": 860,
+    "init_mutations": 500,
+    "stream_mutations": 1000,
+    "num_queries": 100
+  },
+  "oracle_verification": {
+    "inferra_exact_mismatches": 0,
+    "inferra_oracle_checks_denominator": 10999,
+    "mismatch_rate": 0.0,
+    "note": "Zero observed mismatches across tested checkpoints is evidence under this workload, not universal proof."
+  },
+  "inferra_registry": {
+    "registry_mode": "conservative",
+    "wall_time_init_s": 0.2067,
+    "wall_time_stream_s": 92.5413,
+    "total_candidate_queries": 88090,
+    "total_pruned_by_predicate": 0,
+    "total_skipped_noop_queries": 0,
+    "total_reevaluated_queries": 88090,
+    "total_entity_evaluations": 130180,
+    "universe_change_fallbacks": 460,
+    "apply_latency_p50_ms": 66.6711,
+    "apply_latency_p95_ms": 129.123,
+    "single_query_read_p50_ms": 1.3056,
+    "single_query_read_p95_ms": 2.5131,
+    "db_size_bytes": 39145472
+  },
+  "exhaustive_full_refresh_baseline": {
+    "total_query_evaluations": 96400,
+    "total_entity_evaluations": 65021100,
+    "exact_mismatches": 0
+  },
+  "citation_only_baseline_deliberately_incomplete": {
+    "total_query_evaluations": 8682,
+    "total_checks_denominator": 96400,
+    "changed_result_opportunities": 24834,
+    "changed_provenance_opportunities": 29883,
+    "membership_misses": 51089,
+    "unresolved_misses": 64847,
+    "provenance_misses": 77550,
+    "unseen_insertion_membership_misses": 21959,
+    "membership_miss_rate_over_all_checks": 0.529969
+  }
+}

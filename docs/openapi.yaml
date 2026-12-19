@@ -1,0 +1,309 @@
+openapi: 3.1.0
+info:
+  title: Inferra Retrieval & Exact Query-Delta API
+  version: 0.2.0
+  description: >
+    Localhost-only versioned lexical retrieval and exact typed-query engine backed by SQLite.
+    No authentication or TLS is included; not internet-facing.
+servers:
+  - url: http://127.0.0.1:8080
+paths:
+  /health:
+    get:
+      summary: Service readiness, schema version, and watermark lag status
+      responses:
+        "200":
+          description: Service ready
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+  /watermark:
+    get:
+      summary: Latest committed and materialized processing watermarks
+      responses:
+        "200":
+          description: Watermark state
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/WatermarkResponse"
+  /documents:
+    post:
+      summary: Apply a complete document revision or tombstone
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/DocumentMutationInput"
+      responses:
+        "201":
+          description: Accepted at a new watermark
+        "200":
+          description: Identical idempotent retry (original watermark returned)
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "409":
+          $ref: "#/components/responses/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ErrorResponse"
+  /documents/extract:
+    post:
+      summary: Extract typed facts via deterministic structured-kv-v1 rule adapter and ingest
+      description: >
+        Parses key=value tokens from UTF-8 text into validated schema facts with exact byte spans.
+        This is a deterministic rule-based adapter, not general NLP or LLM extraction.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ExtractAndIngestInput"
+      responses:
+        "201":
+          description: Extracted and accepted at a new watermark
+        "200":
+          description: Identical idempotent retry
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "409":
+          $ref: "#/components/responses/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ErrorResponse"
+  /queries:
+    post:
+      summary: Register an immutable typed query plan at current watermark W0
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TypedQueryInput"
+      responses:
+        "201":
+          description: Registered and evaluated at W0
+        "200":
+          description: Identical query_id and canonical plan already registered
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "409":
+          $ref: "#/components/responses/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ErrorResponse"
+  /queries/{id}:
+    get:
+      summary: Retrieve query answer at current or historical watermark
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: watermark
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+      responses:
+        "200":
+          description: Query answer with scope, freshness, result_hash, and provenance_hash
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+  /search:
+    post:
+      summary: Deterministic BM25 lexical search over persistent segments at watermark W
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SearchRequest"
+      responses:
+        "200":
+          description: Ranked BM25 hits
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "404":
+          $ref: "#/components/responses/ErrorResponse"
+        "413":
+          $ref: "#/components/responses/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ErrorResponse"
+  /changes:
+    get:
+      summary: Ordered mutation and affected-query audit groups after watermark W
+      parameters:
+        - name: after
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+        - name: limit
+          in: query
+          required: false
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 500
+            default: 50
+      responses:
+        "200":
+          description: Ordered change groups
+        "400":
+          $ref: "#/components/responses/ErrorResponse"
+        "422":
+          $ref: "#/components/responses/ErrorResponse"
+components:
+  responses:
+    ErrorResponse:
+      description: Structured error payload
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorBody"
+  schemas:
+    ErrorBody:
+      type: object
+      required: [code, message, details]
+      properties:
+        code: { type: string }
+        message: { type: string }
+        details: { type: object }
+    HealthResponse:
+      type: object
+      required:
+        - status
+        - version
+        - schema_version
+        - current_watermark
+        - committed_watermark
+        - processed_watermark
+        - watermark_lag
+        - registry_mode
+        - scope_notice
+      properties:
+        status: { type: string }
+        version: { type: string }
+        schema_version: { type: integer }
+        current_watermark: { type: integer }
+        committed_watermark: { type: integer }
+        processed_watermark: { type: integer }
+        watermark_lag: { type: integer }
+        registry_mode: { type: string, enum: [conservative, selective] }
+        scope_notice: { type: string }
+    WatermarkResponse:
+      type: object
+      required:
+        - current_watermark
+        - committed_watermark
+        - processed_watermark
+        - lag
+      properties:
+        current_watermark: { type: integer }
+        committed_watermark: { type: integer }
+        processed_watermark: { type: integer }
+        lag: { type: integer }
+    Span:
+      type: object
+      required: [start, end]
+      properties:
+        start: { type: integer, minimum: 0 }
+        end: { type: integer, minimum: 0 }
+    FactInput:
+      type: object
+      required: [attribute, status, span]
+      properties:
+        attribute:
+          type: string
+          enum: [certification_active, contract_expiry, country, risk_score]
+        status:
+          type: string
+          enum: [known, unknown]
+        value:
+          nullable: true
+        span:
+          $ref: "#/components/schemas/Span"
+        valid_from:
+          type: string
+          nullable: true
+        valid_to:
+          type: string
+          nullable: true
+    DocumentMutationInput:
+      type: object
+      required:
+        - document_id
+        - version
+        - source_timestamp
+        - content
+        - tombstone
+        - extractor_version
+        - idempotency_key
+      properties:
+        document_id: { type: string }
+        entity_id: { type: string, nullable: true }
+        version: { type: integer, minimum: 1 }
+        source_timestamp: { type: string }
+        content: { type: string }
+        tombstone: { type: boolean }
+        facts:
+          type: array
+          items: { $ref: "#/components/schemas/FactInput" }
+        extractor_version: { type: string }
+        idempotency_key: { type: string }
+    ExtractAndIngestInput:
+      type: object
+      required:
+        - document_id
+        - version
+        - source_timestamp
+        - content
+        - idempotency_key
+      properties:
+        document_id: { type: string }
+        entity_id: { type: string, nullable: true }
+        version: { type: integer, minimum: 1 }
+        source_timestamp: { type: string }
+        content: { type: string }
+        idempotency_key: { type: string }
+    TypedQueryInput:
+      type: object
+      required: [query_id, as_of, predicates, projection]
+      properties:
+        query_id: { type: string }
+        as_of: { type: string }
+        projection: { type: string, enum: [entities, count] }
+        predicates:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            type: object
+            required: [field, op, value]
+            properties:
+              field:
+                type: string
+                enum: [certification_active, contract_expiry, country, risk_score]
+              op:
+                type: string
+                enum: [eq, ne, lt, lte, gt, gte]
+              value: {}
+    SearchRequest:
+      type: object
+      required: [text, top_k]
+      properties:
+        text: { type: string }
+        top_k: { type: integer, minimum: 1, maximum: 100 }
+        watermark: { type: integer, minimum: 0, nullable: true }

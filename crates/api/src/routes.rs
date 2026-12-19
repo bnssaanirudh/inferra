@@ -11,7 +11,8 @@ use serde_json::json;
 use tower_http::timeout::TimeoutLayer;
 
 use inferra_core::{DocumentMutationInput, TypedQueryInput};
-use inferra_engine::{Engine, SCOPE_NOTICE};
+use inferra_engine::{Engine, ExtractAndIngestInput, ExtractApplyResult, SCOPE_NOTICE};
+use inferra_storage::WatermarkStatus;
 
 use crate::error::ApiError;
 
@@ -28,12 +29,11 @@ pub struct HealthResponse {
     pub version: &'static str,
     pub schema_version: i64,
     pub current_watermark: i64,
+    pub committed_watermark: i64,
+    pub processed_watermark: i64,
+    pub watermark_lag: i64,
+    pub registry_mode: &'static str,
     pub scope_notice: &'static str,
-}
-
-#[derive(Debug, Serialize)]
-pub struct WatermarkResponse {
-    pub current_watermark: i64,
 }
 
 #[derive(Debug, Deserialize)]
@@ -63,6 +63,7 @@ pub fn build_router(engine: Engine) -> Router {
         .route("/health", get(health))
         .route("/watermark", get(get_watermark))
         .route("/documents", post(post_document))
+        .route("/documents/extract", post(post_document_extract))
         .route("/queries", post(post_query))
         .route("/queries/:id", get(get_query))
         .route("/search", post(post_search))
@@ -76,21 +77,23 @@ pub fn build_router(engine: Engine) -> Router {
 }
 
 async fn health(State(state): State<AppState>) -> Result<Json<HealthResponse>, ApiError> {
-    let wm = state.engine.current_watermark()?;
+    let wm = state.engine.watermark_status()?;
     Ok(Json(HealthResponse {
         status: "ok",
         version: env!("CARGO_PKG_VERSION"),
         schema_version: state.engine.storage().schema_version(),
-        current_watermark: wm,
+        current_watermark: wm.current_watermark,
+        committed_watermark: wm.committed_watermark,
+        processed_watermark: wm.processed_watermark,
+        watermark_lag: wm.lag,
+        registry_mode: state.engine.config().registry_mode.as_str(),
         scope_notice: SCOPE_NOTICE,
     }))
 }
 
-async fn get_watermark(State(state): State<AppState>) -> Result<Json<WatermarkResponse>, ApiError> {
-    let wm = state.engine.current_watermark()?;
-    Ok(Json(WatermarkResponse {
-        current_watermark: wm,
-    }))
+async fn get_watermark(State(state): State<AppState>) -> Result<Json<WatermarkStatus>, ApiError> {
+    let wm = state.engine.watermark_status()?;
+    Ok(Json(wm))
 }
 
 async fn post_document(
@@ -115,6 +118,30 @@ async fn post_document(
         StatusCode::CREATED
     };
     Ok((status, Json(res.receipt)))
+}
+
+async fn post_document_extract(
+    State(state): State<AppState>,
+    payload: Result<Json<ExtractAndIngestInput>, JsonRejection>,
+) -> Result<(StatusCode, Json<ExtractApplyResult>), ApiError> {
+    let Json(input) = payload.map_err(ApiError::from_json_rejection)?;
+    let engine = state.engine.clone();
+    let res = tokio::task::spawn_blocking(move || engine.extract_and_apply_mutation(input))
+        .await
+        .map_err(|e| {
+            ApiError::new(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                "TASK_JOIN_ERROR",
+                e.to_string(),
+                json!({}),
+            )
+        })??;
+    let status = if res.mutation.receipt.deduplicated {
+        StatusCode::OK
+    } else {
+        StatusCode::CREATED
+    };
+    Ok((status, Json(res)))
 }
 
 async fn post_query(

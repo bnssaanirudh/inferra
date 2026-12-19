@@ -1,7 +1,8 @@
-# Inferra v0.1.0-alpha HTTP API & CLI Specification
+# Inferra v0.2.0 HTTP API & CLI Specification
 
 Default listen address: `127.0.0.1:8080` (no authentication; localhost/local evaluation only).
 Max request body size: `1 MiB` (`1048576` bytes; oversized payloads return `413 Payload Too Large`).
+Machine-readable OpenAPI 3.1 contract: [openapi.yaml](openapi.yaml).
 
 ## Structured Error Format
 
@@ -25,22 +26,29 @@ Status codes:
 ## Endpoints
 
 ### `GET /health`
-Returns service readiness, version, schema version, and current watermark.
+Returns service readiness, version, schema version, dual watermark lag state, and registry mode.
 ```json
 {
   "status": "ok",
-  "version": "0.1.0-alpha.0",
-  "schema_version": 1,
+  "version": "0.2.0",
+  "schema_version": 2,
   "current_watermark": 0,
-  "scope_notice": "Closed-store exact evaluation over validated SQLite facts; not internet-facing."
+  "committed_watermark": 0,
+  "processed_watermark": 0,
+  "watermark_lag": 0,
+  "registry_mode": "selective",
+  "scope_notice": "Exact relative to validated SQLite store, explicit as_of date, watermark W, and typed grammar."
 }
 ```
 
 ### `GET /watermark`
-Returns the latest committed/processed watermark `W`.
+Returns the latest committed watermark, materialized processing watermark, and lag.
 ```json
 {
-  "current_watermark": 4
+  "current_watermark": 4,
+  "committed_watermark": 4,
+  "processed_watermark": 4,
+  "lag": 0
 }
 ```
 
@@ -85,6 +93,20 @@ Response (`201` / `200`):
   "content_hash": "...",
   "request_fingerprint": "...",
   "deduplicated": false
+}
+```
+
+### `POST /documents/extract`
+Extracts typed facts from UTF-8 text via the deterministic rule-based `structured-kv-v1` adapter (`key=value`, optional `[valid_from..valid_to]` half-open intervals, `unknown`/`pending`/`?` status) with exact UTF-8 byte spans, validates via the standard mutation pipeline, and ingests atomically (`201 Created` or `200 OK` on identical retry). **Not** a general NLP or LLM extractor.
+Request:
+```json
+{
+  "document_id": "doc-A",
+  "entity_id": "A",
+  "version": 1,
+  "source_timestamp": "2026-12-18T09:00:00Z",
+  "content": "Supplier A certification_active[2026-01-01..2028-01-01]=true contract_expiry=2027-06-30 country=IN risk_score=pending",
+  "idempotency_key": "ext-doc-a-v1"
 }
 ```
 
@@ -135,7 +157,9 @@ Ordered audit log of committed mutations and affected queries for `watermark > a
 
 ## CLI Commands
 
-- `inferra serve --db <path> [--listen 127.0.0.1:8080] [--max-queries 32]`
-- `inferra demo [--db <path>]` (uses fresh temporary DB if `--db` omitted)
-- `inferra replay --db <path> --workload <jsonl> [--queries <json>]`
+- `inferra serve --db <path> [--listen 127.0.0.1:8080] [--max-queries 32] [--registry-mode selective|conservative]`
+- `inferra demo [--db <path>] [--json]` (uses fresh temporary DB if `--db` omitted)
+- `inferra replay --db <path> --workload <jsonl> [--queries <json>] [--registry-mode selective|conservative] [--snapshot-every N] [--out <jsonl>]`
 - `inferra inspect --db <path> [--watermark W] [--query-id ID]`
+- `inferra compact --db <path>` (losslessly compacts persistent lexical BM25 segments into 1 segment)
+- `inferra bench-lexical --db <path> [--query TEXT] [--top-k 10] [--iterations 25] [--compact-first]`

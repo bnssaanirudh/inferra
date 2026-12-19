@@ -1,0 +1,7 @@
+{
+  "seed": 2026,
+  "total_entities_created": 860,
+  "init_mutations": 500,
+  "stream_mutations": 1000,
+  "num_queries": 100
+}
