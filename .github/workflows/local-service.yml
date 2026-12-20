@@ -1,0 +1,38 @@
+name: Local application qualification
+on:
+  push:
+    branches: ["feature/v0.6-local-service"]
+  pull_request:
+    branches: ["feature/v0.5-watch-refresh", "main"]
+    paths:
+      - "tools/service/**"
+      - "tests/test_local_service.py"
+      - "tests/test_service_engine_e2e.py"
+      - "tests/browser_service.py"
+      - ".github/workflows/local-service.yml"
+jobs:
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --bin inferra
+      - name: Local HTTP and engine integration
+        run: |
+          python -m unittest discover -s tests -p test_local_service.py -v
+          INFERRA_BIN="$PWD/target/release/inferra" python -m unittest discover -s tests -p test_service_engine_e2e.py -v
+      - run: node --check tools/service/static/app.js
+  browser:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "playwright==1.49.1"
+      - run: python -m playwright install --with-deps chromium
+      - run: PYTHONPATH=tools python tests/browser_service.py
