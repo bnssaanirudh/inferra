@@ -863,7 +863,11 @@ fn retry_after_later_revision_preserves_current_and_historical_answers() {
         "late-retry-a1",
     );
     assert_eq!(
-        engine.apply_mutation(first.clone()).unwrap().receipt.watermark,
+        engine
+            .apply_mutation(first.clone())
+            .unwrap()
+            .receipt
+            .watermark,
         1
     );
     engine
