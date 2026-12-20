@@ -831,3 +831,68 @@ proptest! {
         }
     }
 }
+
+#[test]
+fn retry_after_later_revision_preserves_current_and_historical_answers() {
+    let dir = tempdir().unwrap();
+    let engine = Engine::open(dir.path().join("late-retry.db"), EngineConfig::default()).unwrap();
+    let first = doc_mut(
+        "doc-A",
+        Some("A"),
+        1,
+        "2026-12-18T09:00:00Z",
+        "active=true expiry=2027-01-01",
+        vec![
+            fact_known(
+                "certification_active",
+                serde_json::json!(true),
+                0,
+                11,
+                None,
+                None,
+            ),
+            fact_known(
+                "contract_expiry",
+                serde_json::json!("2027-01-01"),
+                12,
+                29,
+                None,
+                None,
+            ),
+        ],
+        "late-retry-a1",
+    );
+    assert_eq!(
+        engine.apply_mutation(first.clone()).unwrap().receipt.watermark,
+        1
+    );
+    engine
+        .register_query(eligible_suppliers_query(
+            "late-retry",
+            "2026-12-18",
+            Projection::Entities,
+        ))
+        .unwrap();
+    engine
+        .apply_mutation(tombstone_mut("doc-A", Some("A"), 2, "late-retry-a2"))
+        .unwrap();
+    let before = engine.get_query_answer("late-retry", None).unwrap();
+    assert_eq!(before.confirmed_count, 0);
+    let retry = engine.apply_mutation(first).unwrap();
+    assert!(retry.receipt.deduplicated);
+    assert_eq!(retry.receipt.watermark, 1);
+    assert_eq!(retry.reevaluated_queries, 0);
+    assert_eq!(engine.current_watermark().unwrap(), 2);
+    let after = engine.get_query_answer("late-retry", None).unwrap();
+    assert_eq!(after.requested_watermark, 2);
+    assert_eq!(before.result_hash, after.result_hash);
+    assert_eq!(before.provenance_hash, after.provenance_hash);
+    assert_eq!(
+        engine
+            .get_query_answer("late-retry", Some(1))
+            .unwrap()
+            .confirmed_entities
+            .unwrap(),
+        vec!["A"]
+    );
+}

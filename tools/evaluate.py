@@ -10,6 +10,7 @@ import hashlib
 import json
 import math
 import platform
+import re
 import sqlite3
 import subprocess
 import sys
@@ -20,6 +21,8 @@ from typing import Any
 
 from generate_workload import generate_workload
 from oracle import compare_engine_and_oracle, evaluate_query_sql_oracle
+from verify_evidence import ARTIFACTS
+from baselines import BaselineRunner
 
 
 def sha256_file(path: Path) -> str:
@@ -54,6 +57,93 @@ def run_cmd(cmd: list[str], cwd: Path) -> tuple[int, str, str, float]:
     return proc.returncode, proc.stdout, proc.stderr, dt_s
 
 
+def hash_list(items: list[str] | None) -> str:
+    return hashlib.sha256(json.dumps(items or [], separators=(",", ":"),
+                                     ensure_ascii=False).encode("utf-8")).hexdigest()
+
+
+class ReplayLedger:
+    """Reconcile input identity and receipt watermarks independently of output coverage."""
+
+    def __init__(self, watermark: int, initial: list[dict] | None = None):
+        self.watermark = watermark
+        self.accepted = self.retries = 0
+        self.seen = {m["idempotency_key"]: (m, i)
+                     for i, m in enumerate(initial or [], 1)}
+
+    def observe(self, mutation: dict, event: dict) -> None:
+        key = mutation["idempotency_key"]
+        previous = self.seen.get(key)
+        current = self.watermark + (previous is None)
+        receipt = previous[1] if previous else current
+        if previous and previous[0] != mutation:
+            raise ValueError(f"conflicting replay input: {key}")
+        if (event["watermark"] != current or event["receipt_watermark"] != receipt
+                or event["deduplicated"] is not (previous is not None)
+                or any(event[k] != mutation[k] for k in ("document_id", "version", "entity_id"))):
+            raise ValueError(f"replay receipt mismatch for {key} at watermark {current}")
+        self.watermark = current
+        if previous:
+            self.retries += 1
+        else:
+            self.accepted += 1
+            self.seen[key] = (mutation, receipt)
+
+
+def unique_by_id(rows: list[dict]) -> dict[str, dict]:
+    result = {}
+    for row in rows:
+        qid = row["query_id"]
+        if qid in result:
+            raise ValueError(f"duplicate query in replay: {qid}")
+        result[qid] = row
+    return result
+
+
+def check_oracle_event(conn, queries: dict, event: dict, check_all: bool) -> dict:
+    """Compare independently computed semantic digests; inspect full answers when emitted."""
+    summaries = unique_by_id(event["query_summaries"])
+    full = unique_by_id(event["query_answers"])
+    required = set(queries) if check_all else set(queries) & {"eligible-suppliers"}
+    unexpected = (set(summaries) | set(full)) - set(queries)
+    if unexpected:
+        raise ValueError(f"unexpected query ids: {sorted(unexpected)}")
+    missing = set(queries) - set(summaries)
+    mismatches = [{"query_id": qid, "diffs": ["missing summary"]} for qid in sorted(missing)]
+    checked = direct = 0
+    truths = {}
+    for qid in sorted(required & set(summaries)):
+        query = queries[qid]
+        expected = evaluate_query_sql_oracle(conn, query, event["watermark"])
+        truths[qid] = expected
+        expected["confirmed_hash"] = hash_list(expected["all_confirmed_entities"])
+        expected["unresolved_hash"] = hash_list(expected["all_unresolved_entities"])
+        fields = ("projection", "confirmed_count", "unresolved_count", "result_hash",
+                  "provenance_hash", "confirmed_hash", "unresolved_hash")
+        diffs = [f"{field}: engine={summaries[qid].get(field)!r} oracle={expected[field]!r}"
+                 for field in fields if summaries[qid].get(field) != expected[field]]
+        checked += 1
+        if qid in full:
+            direct += 1
+            ans = full[qid]
+            diffs.extend(compare_engine_and_oracle(ans, expected))
+            if ans.get("requested_watermark") != event["watermark"]:
+                diffs.append("requested_watermark mismatch")
+            if ans.get("projection") != expected["projection"]:
+                diffs.append("projection mismatch")
+        if diffs:
+            mismatches.append({"query_id": qid, "diffs": diffs})
+    return {"expected": len(required), "actual": checked, "direct": direct,
+            "mismatches": mismatches, "truths": truths}
+
+
+def jsonl(path: Path):
+    with path.open(encoding="utf-8") as handle:
+        for line in handle:
+            if line.strip():
+                yield json.loads(line)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description="Run Inferra evaluation and oracle comparison")
     parser.add_argument("--repo-root", type=Path, default=Path(__file__).resolve().parent.parent)
@@ -75,11 +165,32 @@ def main() -> None:
         default=1,
         help="Verify all queries via independent SQL oracle every N watermarks (plus final W and eligible-suppliers every W)",
     )
+    parser.add_argument("--full-answer-every", type=int, default=100,
+                        help="Persist complete evidence-bearing answers every N events; every checked event uses semantic digests.")
+    parser.add_argument("--evidence-root", type=Path, help="Output root; outside checkout recommended for release evidence")
+    parser.add_argument("--require-clean", action="store_true", help="Reject dirty or unknown source identity")
+    parser.add_argument("--measure-baselines", action="store_true",
+                        help="Run independent timed full, periodic and citation refresh policies")
     args = parser.parse_args()
+    if min(args.oracle_every, args.full_answer_every, args.entities, args.queries, args.revisions) < 1:
+        parser.error("intervals and workload sizes must be positive")
+    args.binary = args.binary.resolve()
 
     repo_root = args.repo_root.resolve()
-    evidence_dir = repo_root / "evidence" / args.run_id
-    evidence_dir.mkdir(parents=True, exist_ok=True)
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", args.run_id):
+        parser.error("invalid run-id")
+    git_commit = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=repo_root, text=True).strip()
+    git_dirty = bool(subprocess.check_output(["git", "status", "--porcelain", "--untracked-files=all"],
+                                            cwd=repo_root, text=True).strip())
+    if args.require_clean and git_dirty:
+        parser.error("release evidence requires a clean source tree")
+    source_files = subprocess.check_output(["git", "ls-files", "-z"], cwd=repo_root).split(b"\0")
+    source_digests = {p: sha256_file(repo_root / p) for p in
+                      (x.decode("utf-8") for x in source_files if x)
+                      if not p.startswith("evidence/") and (repo_root / p).is_file()}
+    evidence_root = args.evidence_root.resolve() if args.evidence_root else repo_root / "evidence"
+    evidence_dir = evidence_root / args.run_id
+    evidence_dir.mkdir(parents=True, exist_ok=False)
     work_dir = evidence_dir / "workload"
     tmp_db_dir = tempfile.TemporaryDirectory(prefix=f"inferra_eval_{args.run_id}_")
     db_path = Path(tmp_db_dir.name) / "eval.db"
@@ -125,7 +236,7 @@ def main() -> None:
         "--registry-mode",
         args.registry_mode,
         "--snapshot-every",
-        str(args.oracle_every),
+        str(args.full_answer_every),
         "--out",
         str(stream_events_raw),
     ]
@@ -152,9 +263,7 @@ def main() -> None:
     ).fetchone()
     assert live_entity_count_row is not None
 
-    def _hash_list(items: list[str] | None) -> str:
-        raw = json.dumps(items or [], separators=(",", ":"), ensure_ascii=False).encode("utf-8")
-        return hashlib.sha256(raw).hexdigest()
+    _hash_list = hash_list
 
     # Initialize baselines at W0
     oracle_init: dict[str, dict[str, Any]] = {}
@@ -179,11 +288,17 @@ def main() -> None:
         for qid, ans in oracle_init.items()
     }
 
+    measured_baselines = BaselineRunner(mem_conn, queries_by_id, w0) if args.measure_baselines else None
+
     # 3. Iterate stream replay events, check oracle, evaluate baselines, write timing.csv + events.jsonl + mismatches.jsonl
     apply_ms_list: list[float] = []
     query_read_ms_list: list[float] = []
 
     inferra_oracle_checks = 0
+    oracle_checks_expected = 0
+    oracle_full_answer_checks = 0
+    accepted_checks = retry_checks = 0
+    accepted_expected = retry_expected = 0
     inferra_exact_mismatches = 0
     total_candidate_queries = 0
     total_pruned_by_predicate = 0
@@ -229,12 +344,14 @@ def main() -> None:
         ]
     )
 
-    with stream_events_raw.open("r", encoding="utf-8") as f:
-        lines = [line for line in f if line.strip()]
-
-    total_steps = len(lines)
-    for step_idx, line in enumerate(lines):
-        ev = json.loads(line)
+    init_events = list(jsonl(work_dir / "init.jsonl"))
+    if len(init_events) != w0 or len({m["idempotency_key"] for m in init_events}) != w0:
+        raise ValueError("initial workload must have unique accepted events")
+    ledger = ReplayLedger(w0, init_events)
+    total_steps = wl_meta["stream_mutations"]
+    for step_idx, (mutation, ev) in enumerate(zip(jsonl(work_dir / "stream.jsonl"),
+                                                 jsonl(stream_events_raw), strict=True)):
+        ledger.observe(mutation, ev)
         wm = ev["watermark"]
         doc_id = ev["document_id"]
         dedup = ev["deduplicated"]
@@ -242,6 +359,9 @@ def main() -> None:
         q_read_ms = ev["single_query_read_ns"] / 1_000_000.0
         apply_ms_list.append(apply_ms)
         query_read_ms_list.append(q_read_ms)
+
+        if not dedup and measured_baselines is not None:
+            measured_baselines.observe(wm, doc_id)
 
         if not dedup:
             total_candidate_queries += ev["candidate_queries"]
@@ -272,40 +392,41 @@ def main() -> None:
         step_oracle_checked = 0
         step_mismatches = 0
 
-        full_ans_by_id = {ans["query_id"]: ans for ans in ev["query_answers"]}
-        for qid, ans in full_ans_by_id.items():
-            should_oracle = check_all or (qid == "eligible-suppliers")
-            if should_oracle:
-                o_ans = evaluate_query_sql_oracle(mem_conn, queries_by_id[qid], wm)
-                inferra_oracle_checks += 1
-                step_oracle_checked += 1
-                diffs = compare_engine_and_oracle(ans, o_ans)
-                if diffs:
-                    inferra_exact_mismatches += 1
-                    step_mismatches += 1
-                    mismatches_out.write(
-                        json.dumps(
-                            {
-                                "system": "inferra",
-                                "watermark": wm,
-                                "query_id": qid,
-                                "diffs": diffs,
-                            }
-                        )
-                        + "\n"
-                    )
+        full_ans_by_id = unique_by_id(ev["query_answers"])
+        full_snapshot = step_idx % args.full_answer_every == 0 or step_idx == total_steps - 1
+        expected_full = set(queries_by_id) if full_snapshot else set(queries_by_id) & {"eligible-suppliers"}
+        if set(full_ans_by_id) != expected_full:
+            raise ValueError(f"missing/unexpected full snapshot queries at step {step_idx}")
+        check = check_oracle_event(mem_conn, queries_by_id, ev, check_all)
+        oracle_checks_expected += check["expected"]
+        inferra_oracle_checks += check["actual"]
+        oracle_full_answer_checks += check["direct"]
+        step_oracle_checked = check["actual"]
+        step_mismatches = len(check["mismatches"])
+        inferra_exact_mismatches += step_mismatches
+        if dedup:
+            retry_checks += step_oracle_checked
+            retry_expected += check["expected"]
+        else:
+            accepted_checks += step_oracle_checked
+            accepted_expected += check["expected"]
+        for mismatch in check["mismatches"]:
+            mismatches_out.write(json.dumps({"system": "inferra", "watermark": wm,
+                                             "step_idx": step_idx, **mismatch}) + "\n")
 
         for qs in ev["query_summaries"]:
             qid = qs["query_id"]
             prev_rh, prev_ch, prev_uh, prev_ph = prev_truth_hashes[qid]
             if not dedup:
+                truth = check["truths"].get(qid)
+                if truth is None:
+                    truth = evaluate_query_sql_oracle(mem_conn, queries_by_id[qid], wm)
+                qs = {**truth, "confirmed_hash": hash_list(truth["confirmed_entities"]),
+                      "unresolved_hash": hash_list(truth["unresolved_entities"])}
                 citation_only_total_checks += 1
                 if doc_id in cited_docs[qid]:
                     citation_only_query_evals += 1
-                    if qid in full_ans_by_id:
-                        refreshed = dict(full_ans_by_id[qid])
-                    else:
-                        refreshed = evaluate_query_sql_oracle(mem_conn, queries_by_id[qid], wm)
+                    refreshed = dict(truth)
                     refreshed["confirmed_hash"] = _hash_list(refreshed.get("confirmed_entities"))
                     refreshed["unresolved_hash"] = _hash_list(refreshed.get("unresolved_entities"))
                     citation_cache[qid] = refreshed
@@ -355,12 +476,13 @@ def main() -> None:
                         + "\n"
                     )
 
-            prev_truth_hashes[qid] = (
-                qs["result_hash"],
-                qs["confirmed_hash"],
-                qs["unresolved_hash"],
-                qs["provenance_hash"],
-            )
+            if not dedup:
+                prev_truth_hashes[qid] = (
+                    qs["result_hash"],
+                    qs["confirmed_hash"],
+                    qs["unresolved_hash"],
+                    qs["provenance_hash"],
+                )
 
         timing_writer.writerow(
             [
@@ -401,6 +523,11 @@ def main() -> None:
             + "\n"
         )
 
+    if ledger.accepted + ledger.retries != total_steps:
+        raise ValueError("workload event count mismatch")
+    db_final = mem_conn.execute("SELECT MAX(accepted_watermark) FROM revisions").fetchone()[0]
+    if db_final != ledger.watermark:
+        raise ValueError("replay ledger does not match final database watermark")
     events_out.close()
     mismatches_out.close()
     timing_csv.close()
@@ -417,14 +544,6 @@ def main() -> None:
     qread_sorted = sorted(query_read_ms_list)
 
     rustc_ver = subprocess.check_output(["rustc", "--version"], text=True).strip()
-    git_commit = "uncommitted"
-    try:
-        git_commit = subprocess.check_output(
-            ["git", "rev-parse", "HEAD"], cwd=repo_root, text=True, stderr=subprocess.DEVNULL
-        ).strip()
-    except Exception:
-        pass
-
     summary = {
         "run_id": args.run_id,
         "generated_at_utc": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -432,6 +551,19 @@ def main() -> None:
         "oracle_verification": {
             "inferra_exact_mismatches": inferra_exact_mismatches,
             "inferra_oracle_checks_denominator": inferra_oracle_checks,
+            "oracle_checks_expected": oracle_checks_expected,
+            "oracle_checks_actual": inferra_oracle_checks,
+            "direct_full_answer_checks": oracle_full_answer_checks,
+            "accepted_event_checks": accepted_checks,
+            "accepted_event_checks_expected": accepted_expected,
+            "retry_checks": retry_checks,
+            "retry_checks_expected": retry_expected,
+            "accepted_events": ledger.accepted,
+            "retry_events": ledger.retries,
+            "initialization_mutations_excluded": w0,
+            "final_watermark": ledger.watermark,
+            "coverage_mode": "all_events_all_queries" if args.oracle_every == 1 else "sampled",
+            "full_answer_every": args.full_answer_every,
             "mismatch_rate": (
                 inferra_exact_mismatches / inferra_oracle_checks if inferra_oracle_checks else 0.0
             ),
@@ -456,7 +588,7 @@ def main() -> None:
         "exhaustive_full_refresh_baseline": {
             "total_query_evaluations": full_refresh_query_evals,
             "total_entity_evaluations": full_refresh_entity_evals,
-            "exact_mismatches": 0,
+            "measurement": "analytical_operation_count; see measured_refresh_policies for timed independent SQL",
         },
         "citation_only_baseline_deliberately_incomplete": {
             "total_query_evaluations": citation_only_query_evals,
@@ -474,11 +606,19 @@ def main() -> None:
             ),
         },
     }
+    if measured_baselines is not None:
+        summary["measured_refresh_policies"] = measured_baselines.summary()
     (evidence_dir / "summary.json").write_text(json.dumps(summary, indent=2), encoding="utf-8")
 
     manifest = {
         "run_id": args.run_id,
+        "manifest_version": 2,
         "git_commit": git_commit,
+        "git_dirty": git_dirty,
+        "evidence_class": "development" if git_dirty else "release_candidate",
+        "source_digests_sha256": source_digests,
+        "binary_sha256": sha256_file(args.binary),
+        "invocation": [sys.executable, *sys.argv],
         "platform": platform.platform(),
         "python_version": platform.python_version(),
         "sqlite_version": sqlite3.sqlite_version,
@@ -490,15 +630,18 @@ def main() -> None:
             "revisions": args.revisions,
             "registry_mode": args.registry_mode,
             "oracle_every": args.oracle_every,
+            "full_answer_every": args.full_answer_every,
+            "measure_baselines": args.measure_baselines,
         },
         "commands": [init_cmd, stream_cmd],
         "input_digests_sha256": {
             "queries.json": sha256_file(work_dir / "queries.json"),
             "init.jsonl": sha256_file(work_dir / "init.jsonl"),
             "stream.jsonl": sha256_file(work_dir / "stream.jsonl"),
+            "workload_meta.json": sha256_file(work_dir / "workload_meta.json"),
         },
     }
-    (evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
 
     readme_txt = f"""# Evidence Run: {args.run_id}
 
@@ -513,17 +656,20 @@ def main() -> None:
 """
     (evidence_dir / "README.md").write_text(readme_txt, encoding="utf-8")
 
-    # Write SHA256SUMS for all artifact files in evidence/<run-id>
+    manifest["output_digests_sha256"] = {name: sha256_file(evidence_dir / name) for name in sorted(ARTIFACTS)}
+    (evidence_dir / "manifest.json").write_text(json.dumps(manifest, indent=2), encoding="utf-8")
+
+    # Include every workload input and output in the checksum inventory.
     checksum_lines: list[str] = []
     for fname in sorted(
-        ["manifest.json", "events.jsonl", "mismatches.jsonl", "summary.json", "timing.csv", "README.md"]
+        ARTIFACTS | {"manifest.json"}
     ):
         digest = sha256_file(evidence_dir / fname)
         checksum_lines.append(f"{digest}  {fname}")
     (evidence_dir / "SHA256SUMS").write_text("\n".join(checksum_lines) + "\n", encoding="utf-8")
 
     print(json.dumps(summary, indent=2))
-    if inferra_exact_mismatches > 0:
+    if inferra_exact_mismatches > 0 or oracle_checks_expected != inferra_oracle_checks:
         sys.stderr.write(
             f"FAILURE: {inferra_exact_mismatches} exact-track mismatches against SQL oracle\n"
         )
