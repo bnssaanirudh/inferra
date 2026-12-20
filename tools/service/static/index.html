@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Inferra · Evidence workspace</title>
+<link rel="stylesheet" href="/style.css">
+<script defer src="/app.js"></script>
+</head>
+<body>
+<aside class="sidebar">
+  <div class="brand"><span class="mark">i</span><span>Inferra<small>Evidence workspace</small></span></div>
+  <nav aria-label="Workspace">
+    <button class="nav active" data-view="overview">Overview</button>
+    <button class="nav" data-view="query">Query &amp; evidence</button>
+    <button class="nav" data-view="watches">Saved watches</button>
+    <button class="nav" data-view="admin">Catalog &amp; vectors</button>
+  </nav>
+  <div class="sidebar-bottom"><span id="sessionLabel">Not connected</span><button id="disconnect" class="quiet" disabled>Disconnect</button></div>
+</aside>
+<main>
+<header><div><p class="eyebrow">LOCAL WORKSPACE</p><h1 id="pageTitle">Overview</h1></div><span class="status" id="connectionStatus">Disconnected</span></header>
+<section id="loginPanel" class="panel login">
+  <h2>Connect to your workspace</h2>
+  <p>Enter the bearer token generated for your local tenant. It is kept only in memory for this session.</p>
+  <form id="loginForm"><label for="token">Workspace token</label><div class="input-row"><input id="token" type="password" autocomplete="off" required minlength="32" placeholder="Enter token"><button type="submit">Connect</button></div></form>
+</section>
+<p id="message" role="status" aria-live="polite"></p>
+<div id="workspace" hidden>
+  <section id="overviewView" class="view">
+    <div class="tiles">
+      <article class="tile"><span>Document watermark</span><strong id="sourceWatermark">—</strong><small>Accepted source revisions</small></article>
+      <article class="tile"><span>Annotation watermark</span><strong id="annotationWatermark">—</strong><small>Reviewed fact events</small></article>
+      <article class="tile"><span>Waiting refresh jobs</span><strong id="pendingJobs">—</strong><small>Pending and leased</small></article>
+      <article class="tile"><span>Registered schemas</span><strong id="schemaCount">—</strong><small>Immutable versions</small></article>
+    </div>
+    <div class="section-head"><h2>Registered schemas</h2><button class="secondary" id="reload">Refresh</button></div>
+    <section class="panel table-wrap"><table><thead><tr><th>Schema</th><th>Version</th><th>Identity</th></tr></thead><tbody id="schemaRows"></tbody></table><p id="emptySchemas">No schemas registered. Register one in Catalog &amp; vectors.</p></section>
+    <div class="section-head"><h2>Refresh queue</h2></div>
+    <div class="job-grid" id="jobCounts"></div>
+  </section>
+  <section id="queryView" class="view" hidden>
+    <div class="workgrid"><section class="panel"><h2>Query builder</h2><label for="queryAction">Operation</label><select id="queryAction"><option value="/api/query">Exact reviewed-fact query</option><option value="/api/plan">Bounded language request</option><option value="/api/search/dense">Dense snapshot retrieval</option></select><label for="queryInput">Request (JSON)</label><textarea id="queryInput" rows="17" spellcheck="false"></textarea><div class="actions"><button id="executeQuery">Run query</button><button id="queryExample" class="secondary">Load example</button></div></section>
+    <section class="panel"><h2>Result</h2><div id="queryResult" class="result"><p>Run a query to inspect its results and evidence.</p></div></section></div>
+  </section>
+  <section id="watchesView" class="view" hidden>
+    <div class="section-head"><h2>Saved watches</h2><div class="actions"><button id="enqueueAll" class="secondary">Enqueue all</button><button id="runWorker">Run one refresh</button></div></div>
+    <div id="watchRows" class="watch-grid"></div>
+    <div class="workgrid"><section class="panel"><h2>Register watch</h2><label for="watchInput">Immutable watch plan (JSON)</label><textarea id="watchInput" rows="15" spellcheck="false"></textarea><button id="registerWatch">Register</button></section><section class="panel"><h2>Jobs</h2><button id="refreshJobs" class="secondary">Refresh job history</button><div id="jobRows" class="result"><p>No job history loaded.</p></div></section></div>
+  </section>
+  <section id="adminView" class="view" hidden>
+    <div class="workgrid"><section class="panel"><h2>Catalog operations</h2><label for="adminAction">Operation</label><select id="adminAction"><option value="/api/schema">Register schema</option><option value="/api/annotate">Add reviewed annotation</option><option value="/api/vector/model">Register embedding model</option><option value="/api/vector/put">Store a revision vector</option></select><label for="adminInput">Request (JSON)</label><textarea id="adminInput" rows="17" spellcheck="false"></textarea><div class="actions"><button id="executeAdmin">Submit operation</button><button id="adminExample" class="secondary">Load example</button></div></section><section class="panel"><h2>Operation result</h2><div id="adminResult" class="result"><p>No operation submitted.</p></div></section></div>
+  </section>
+</div>
+<footer>Ranked retrieval is not evidence of a verified typed fact. Results are bound to the displayed source and annotation watermarks.</footer>
+</main>
+</body>
+</html>

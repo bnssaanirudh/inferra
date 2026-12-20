@@ -10,3 +10,6 @@ tmp/
 
 # Real-source acquisition outputs (manifest/data stay local)
 /data/raw/
+
+# Local service private workspace and credentials
+/local-workspace/
