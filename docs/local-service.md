@@ -68,3 +68,9 @@ security, and the watch lifecycle. CI additionally builds the Rust executable,
 replays a curated fixture and tests the HTTP path end to end. The browser
 qualification requires Playwright and Chromium. These tests do not constitute
 external-data, load, production-security or scale qualification.
+
+### Optional local polling worker
+
+The later automatic-refresh change adds an optional separate process. Follow
+[local-worker.md](local-worker.md) to configure automatic polling and bounded
+job processing. This is not a production event-driven scheduler.
