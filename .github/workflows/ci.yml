@@ -37,28 +37,56 @@ jobs:
         run: ./target/release/inferra demo
       - name: Run Python oracle and HTTP e2e tests
         run: INFERRA_BIN=./target/release/inferra python3 -m unittest discover -s tests -v
-      - name: Run seeded smoke evaluations (selective & conservative) with SQL oracle
+      - name: Run seeded smoke evaluations and verify complete evidence
         run: |
-          python3 tools/evaluate.py \
-            --binary ./target/release/inferra \
-            --run-id ci-smoke-seed42-selective \
-            --seed 42 \
-            --entities 100 \
-            --queries 10 \
-            --revisions 100 \
-            --registry-mode selective \
-            --oracle-every 1
-          (cd evidence/ci-smoke-seed42-selective && sha256sum -c SHA256SUMS)
-          python3 tools/evaluate.py \
-            --binary ./target/release/inferra \
-            --run-id ci-smoke-seed42-conservative \
-            --seed 42 \
-            --entities 100 \
-            --queries 10 \
-            --revisions 100 \
-            --registry-mode conservative \
-            --oracle-every 1
-          (cd evidence/ci-smoke-seed42-conservative && sha256sum -c SHA256SUMS)
+          set -euo pipefail
+          for seed in 17 42; do
+            for mode in selective conservative; do
+              run_id="ci-smoke-seed${seed}-${mode}"
+              python3 tools/evaluate.py \
+                --binary ./target/release/inferra \
+                --run-id "$run_id" \
+                --evidence-root "$RUNNER_TEMP/inferra-evidence" \
+                --require-clean \
+                --seed "$seed" --entities 100 --queries 10 --revisions 100 \
+                --registry-mode "$mode" --oracle-every 1 --measure-baselines
+              python3 tools/verify_evidence.py "$RUNNER_TEMP/inferra-evidence/$run_id"
+            done
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-oracle-evidence
+          path: ${{ runner.temp }}/inferra-evidence
+          if-no-files-found: warn
+
+  full-oracle:
+    runs-on: ubuntu-latest
+    needs: oracle-demo-and-smoke-eval
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [selective, conservative]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --bin inferra
+      - name: Full default workload oracle reconciliation
+        run: |
+          python3 tools/evaluate.py --binary ./target/release/inferra \
+            --run-id full-seed2026-${{ matrix.mode }} \
+            --evidence-root "$RUNNER_TEMP/inferra-full" --require-clean \
+            --seed 2026 --entities 1000 --queries 100 --revisions 1000 \
+            --registry-mode ${{ matrix.mode }} --oracle-every 1
+          python3 tools/verify_evidence.py "$RUNNER_TEMP/inferra-full/full-seed2026-${{ matrix.mode }}"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: full-oracle-${{ matrix.mode }}
+          path: ${{ runner.temp }}/inferra-full
+          if-no-files-found: warn
 
   docker-smoke:
     runs-on: ubuntu-latest
