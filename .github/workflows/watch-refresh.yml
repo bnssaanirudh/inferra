@@ -1,0 +1,18 @@
+name: Reviewed-answer watch qualification
+on:
+  push:
+    branches: ["feature/v0.5-watch-refresh"]
+  pull_request:
+    branches: ["feature/v0.4-snapshot-retrieval", "main"]
+    paths:
+      - "tools/watch/**"
+      - "tests/test_watch_refresh.py"
+      - "tests/test_query_adapter.py"
+      - ".github/workflows/watch-refresh.yml"
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests -p test_watch_refresh.py -v
+      - run: python3 -m unittest discover -s tests -p test_query_adapter.py -v
