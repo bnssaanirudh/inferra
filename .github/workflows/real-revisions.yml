@@ -1,0 +1,26 @@
+name: Real revision adapters
+on:
+  push:
+    branches: ["feature/v0.3-real-revisions"]
+  pull_request:
+    branches: ["release/v0.2.1-evidence", "main"]
+    paths:
+      - "tools/data/**"
+      - "tests/test_data_adapters.py"
+      - "tests/test_real_replay.py"
+      - "tests/test_fact_extraction.py"
+      - ".github/workflows/real-revisions.yml"
+jobs:
+  fixture-replay:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --bin inferra
+      - name: Test provider adapters and actual fixture replay
+        run: |
+          export INFERRA_BIN="$PWD/target/release/inferra"
+          python3 -m unittest discover -s tests -p test_data_adapters.py -v
+          python3 -m unittest discover -s tests -p test_real_replay.py -v
+          python3 -m unittest discover -s tests -p test_fact_extraction.py -v
