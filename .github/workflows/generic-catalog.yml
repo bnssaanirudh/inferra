@@ -1,0 +1,20 @@
+name: Generic catalog qualification
+on:
+  push:
+    branches: ["feature/v0.3-generic-catalog"]
+  pull_request:
+    branches: ["feature/v0.3-real-revisions", "main"]
+    paths:
+      - "tools/generic/**"
+      - "tests/test_generic_catalog.py"
+      - ".github/workflows/generic-catalog.yml"
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --bin inferra
+      - name: Exact generic query and source integration tests
+        run: INFERRA_BIN="$PWD/target/release/inferra" python3 -m unittest discover -s tests -p test_generic_catalog.py -v
