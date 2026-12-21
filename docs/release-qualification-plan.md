@@ -1,4 +1,4 @@
-# Inferra release qualification ledger — 2026-12-21
+# Inferra release qualification ledger — 2026-12-21 (v1.0 development drafts)
 
 **Scope:** stacked drafts; no merge, public deployment or tag authorized. Keep
 existing exact-engine semantics unchanged. Evidence is attached to immutable CI
@@ -13,6 +13,10 @@ runs. Passing execution is not equivalent to passing a scientific hypothesis.
 | Q05 Reconcile tests and package local service | PASS: local package and integrated suite | [Local package / integration](https://github.com/bnssaanirudh/inferra/actions/runs/50722227754): 24 Rust tests, 69 Python tests, Docker build, authenticated local dashboard, worker and non-overwrite smoke all passed. Strict cumulative review runs independently. |
 | Q07 Thousand saved watches | PASS within single-tenant synthetic scope | [1,000 distinct watches](https://github.com/bnssaanirudh/inferra/actions/runs/50722569235), 4 clocks, 4,000 jobs and 8,000 correctness checks; worst phase p95 refresh 2.505 seconds, expired lease fencing, idempotent enqueue and concurrent status reads. 100–102 live documents; no 100k-document watch claim. |
 | Q06 Exploratory learned revision risk | Experimental run PASS; policy hypothesis FAIL | [Held-out risk experiment](https://github.com/bnssaanirudh/inferra/actions/runs/50721197265). The learned policy missed the only positive held-out automatic lexical change. Do not deploy; conservative refresh remains enabled. |
+
+| Q08 Native revision-bound dense storage | PASS | [Native dense integration](https://github.com/bnssaanirudh/inferra/actions/runs/50724138490): 28 Rust tests, 71 Python tests, fmt and strict Clippy. Additive migration, transactional embedding jobs, two-clock cosine, reopen, content and vector digest verification. |
+| Q09 Native pinned-model worker / full neural test | PASS | [Actual native SciFact](https://github.com/bnssaanirudh/inferra/actions/runs/50724170566): 5,183 actual embeddings, 300/300 exact rankings, complete coverage, p95 48.12 ms, nDCG@10 0.6451, Recall@100 92.50%, reopened pinned query identical. Sequential loopback 5k corpus, not ANN scale. |
+| Q10 Native reviewed generic facts and local route protection | PASS (bounded local candidate) | [Typed cumulative CI](https://github.com/bnssaanirudh/inferra/actions/runs/50724961910): 31 Rust and 77 Python tests passed, including 120 independent differential queries; formatting, strict Clippy and release build passed. Native schema versions, exact decimal/units, temporal evidence, independent annotation clock, local-only routes and explicit output bounds. |
 
 ## Remaining gates, in order
 
@@ -33,12 +37,14 @@ runs. Passing execution is not equivalent to passing a scientific hypothesis.
    citation-only refresh with misses, p95 staleness, and measured cost; require
    no observed held-out misses at the stated efficiency target, report
    uncertainty and abstention. Keep the conservative policy until qualified.
-4. **P1: native integration.** Bring reviewed generic schema/annotation
-   evaluation and revision-bound dense indexing into the transactional Rust
-   engine with versioned migration, outbox, durable ANN updates, exact fallback,
-   compaction and snapshot isolation. Re-run independent oracle, adversarial
-   revisions, fault-injection and model-pinned evaluation. Existing sidecars
-   and reference HNSW benchmark are not substitutes.
+4. **P1: finish native integration.** Native exact dense storage with transactional
+   job discovery and real CPU worker is implemented and qualified. Native reviewed
+   annotation/query storage is implemented and qualified against an independent differential oracle.
+   Remaining: durable native ANN generation with restart, atomic publication and
+   exact fallback; native generic selective invalidation and watch scheduling;
+   independent migration from sidecars, hybrid API and dashboard integration.
+   Re-run adversarial revisions, fault injection and model-pinned evaluation.
+   Existing isolated HNSW benchmark is not proof of durable native graph updates.
 5. **P1: watch scale.** The single-tenant 1,000-watch synthetic qualification passed four clocks with independent exact numeric membership checks. Still qualify sustained 1,000 saved typed queries using
    realistic revisions, multiple tenants, cold/hot restart, mixed concurrent
    reads/writes, stale exposure and job retry/lease behavior. Freeze workload,
