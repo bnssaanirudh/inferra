@@ -98,20 +98,21 @@ pub fn lexical_corpus_stats_tx(
     tx: &Transaction<'_>,
     target_watermark: i64,
 ) -> Result<LexicalCorpusStats, StorageError> {
-    let (n_docs, total_len): (i64, i64) =
-        if target_watermark == crate::store::committed_watermark_tx(tx)? {
-            tx.query_row(
-                "SELECT COUNT(*), COALESCE(SUM(lds.doc_len), 0)
+    let (n_docs, total_len): (i64, i64) = if target_watermark
+        == crate::store::committed_watermark_tx(tx)?
+    {
+        tx.query_row(
+            "SELECT COUNT(*), COALESCE(SUM(lds.doc_len), 0)
                  FROM documents d
                  JOIN lexical_doc_stats lds
                    ON lds.document_id = d.document_id
                   AND lds.accepted_watermark = d.latest_watermark
                  WHERE d.latest_tombstone = 0",
-                [],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )?
-        } else {
-            tx.query_row(
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )?
+    } else {
+        tx.query_row(
                 "WITH ranked AS (
                     SELECT revision_id, tombstone,
                            ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY accepted_watermark DESC) AS rn
@@ -125,7 +126,7 @@ pub fn lexical_corpus_stats_tx(
                 params![target_watermark],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )?
-        };
+    };
     Ok(LexicalCorpusStats {
         watermark: target_watermark,
         n_docs,
@@ -156,7 +157,9 @@ pub fn search_persistent_segments_with_stats_tx(
 ) -> Result<(usize, Vec<SearchHit>), StorageError> {
     validate_search_request(query, top_k)?;
     if stats.watermark != target_watermark {
-        return Err(StorageError::Internal("lexical stats watermark mismatch".into()));
+        return Err(StorageError::Internal(
+            "lexical stats watermark mismatch".into(),
+        ));
     }
     let LexicalCorpusStats {
         n_docs, total_len, ..
