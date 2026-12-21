@@ -23,3 +23,14 @@ class ExpansionTests(unittest.TestCase):
             self.assertEqual(len(manifest.records()),3)
             self.assertEqual(len({r['stable_document_id'] for r in manifest.records()}),3)
             self.assertIn('gapcontinue=next',calls[1])
+
+    def test_small_batches_require_continuation_until_target(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest=Manifest(Path(tmp))
+            calls=[]
+            def get(url):
+                i=len(calls)+1; calls.append(url)
+                return {'continue':{'gapcontinue':str(i)},'query':{'pages':[dict(pageid=i,title=f'Page {i}',
+                    revisions=[dict(revid=i,parentid=0,timestamp='2026-01-01T00:00:00Z',slots={'main':{'content':'text'}})])]}},'2026-12-21T00:00:00Z'
+            self.assertEqual(acquire_snapshot_pages(manifest,get,'Topic',15,max_requests=30),15)
+            self.assertEqual(len(calls),15)

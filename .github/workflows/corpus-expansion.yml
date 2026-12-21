@@ -1,7 +1,7 @@
 name: Thousand-document real-source qualification
 on:
   push:
-    branches: ["feature/v0.8-corpus-expansion"]
+    branches: ["feature/v0.8-corpus-expansion", "feature/v0.9-real-corpus-and-risk"]
   workflow_dispatch:
 jobs:
   qualification:

@@ -17,7 +17,8 @@ WIKI_TITLES = ("SQLite", "Information retrieval", "PostgreSQL", "Database",
                "Search engine", "Apache Lucene", "Machine learning",
                "Data mining", "Computer science", "Natural language processing")
 EXPANSION_STARTS=("Algorithm","Biology","Computer","Database","Economics","Information","Machine",
-                  "Mathematics","Physics","Software","Statistics","Technology","Engineering")
+                  "Mathematics","Physics","Software","Statistics","Technology","Engineering",
+                  "Chemistry","Geography","History","Medicine","Network","Telecommunication")
 CIKS = ("320193", "789019", "1652044", "1018724", "1045810")
 PROJECT_AGENT = "Inferra research (https://github.com/bnssaanirudh/inferra)"
 
@@ -90,7 +91,7 @@ def main():
             count=len({(r['source_family'],r['stable_document_id']) for r in manifest.records()})
             if count>=args.target_documents: break
             try:
-                acquire_snapshot_pages(manifest,wiki,start,min(100,args.target_documents-count),max_requests=8)
+                acquire_snapshot_pages(manifest,wiki,start,min(100,args.target_documents-count),max_requests=30)
             except (ValueError,KeyError,OSError) as exc:
                 failures.append({'family':'wikimedia','identity':start,'status':type(exc).__name__})
     result=summarize(manifest)
