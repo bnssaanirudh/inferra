@@ -12,7 +12,11 @@ use tower_http::timeout::TimeoutLayer;
 
 use inferra_core::{DocumentMutationInput, TypedQueryInput};
 use inferra_engine::{Engine, ExtractAndIngestInput, ExtractApplyResult, SCOPE_NOTICE};
-use inferra_storage::WatermarkStatus;
+use inferra_storage::native_vectors::{
+    DenseSearchRequest, DenseSearchResponse, EmbeddingInput, EmbeddingJob, EmbeddingReceipt,
+    JobContent, JobContentRequest, ModelReceipt, ModelSpec, PendingRequest,
+};
+use inferra_storage::{StorageError, WatermarkStatus};
 
 use crate::error::ApiError;
 
@@ -67,6 +71,11 @@ pub fn build_router(engine: Engine) -> Router {
         .route("/queries", post(post_query))
         .route("/queries/:id", get(get_query))
         .route("/search", post(post_search))
+        .route("/vectors/models", post(post_vector_model))
+        .route("/vectors/pending", post(post_vector_pending))
+        .route("/vectors/job-content", post(post_vector_content))
+        .route("/vectors/embedding", post(post_vector_embedding))
+        .route("/vectors/search", post(post_vector_search))
         .route("/changes", get(get_changes))
         .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))
         .layer(TimeoutLayer::with_status_code(
@@ -219,6 +228,60 @@ async fn post_search(
                 )
             })??;
     Ok(Json(res))
+}
+
+async fn vector_operation<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, StorageError> + Send + 'static,
+) -> Result<Json<T>, ApiError> {
+    let result = tokio::task::spawn_blocking(work).await.map_err(|e| {
+        ApiError::new(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "TASK_JOIN_ERROR",
+            e.to_string(),
+            json!({}),
+        )
+    })??;
+    Ok(Json(result))
+}
+
+async fn post_vector_model(
+    State(state): State<AppState>,
+    payload: Result<Json<ModelSpec>, JsonRejection>,
+) -> Result<Json<ModelReceipt>, ApiError> {
+    let Json(req) = payload.map_err(ApiError::from_json_rejection)?;
+    vector_operation(move || state.engine.storage().register_embedding_model(req)).await
+}
+
+async fn post_vector_pending(
+    State(state): State<AppState>,
+    payload: Result<Json<PendingRequest>, JsonRejection>,
+) -> Result<Json<Vec<EmbeddingJob>>, ApiError> {
+    let Json(req) = payload.map_err(ApiError::from_json_rejection)?;
+    vector_operation(move || state.engine.storage().pending_embeddings(req)).await
+}
+
+async fn post_vector_content(
+    State(state): State<AppState>,
+    payload: Result<Json<JobContentRequest>, JsonRejection>,
+) -> Result<Json<JobContent>, ApiError> {
+    let Json(req) = payload.map_err(ApiError::from_json_rejection)?;
+    vector_operation(move || state.engine.storage().embedding_job_content(req)).await
+}
+
+async fn post_vector_embedding(
+    State(state): State<AppState>,
+    payload: Result<Json<EmbeddingInput>, JsonRejection>,
+) -> Result<Json<EmbeddingReceipt>, ApiError> {
+    let Json(req) = payload.map_err(ApiError::from_json_rejection)?;
+    vector_operation(move || state.engine.storage().put_embedding(req)).await
+}
+
+async fn post_vector_search(
+    State(state): State<AppState>,
+    payload: Result<Json<DenseSearchRequest>, JsonRejection>,
+) -> Result<Json<DenseSearchResponse>, ApiError> {
+    let Json(req) = payload.map_err(ApiError::from_json_rejection)?;
+    vector_operation(move || state.engine.storage().dense_search(req)).await
 }
 
 async fn get_changes(

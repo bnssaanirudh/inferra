@@ -31,7 +31,7 @@ Returns service readiness, version, schema version, dual watermark lag state, an
 {
   "status": "ok",
   "version": "0.2.0",
-  "schema_version": 2,
+  "schema_version": 3,
   "current_watermark": 0,
   "committed_watermark": 0,
   "processed_watermark": 0,
@@ -163,3 +163,10 @@ Ordered audit log of committed mutations and affected queries for `watermark > a
 - `inferra inspect --db <path> [--watermark W] [--query-id ID]`
 - `inferra compact --db <path>` (losslessly compacts persistent lexical BM25 segments into 1 segment)
 - `inferra bench-lexical --db <path> [--query TEXT] [--top-k 10] [--iterations 25] [--compact-first]`
+
+### Native dense experimental endpoints
+
+See [native dense exact retrieval](native-dense.md) for local-only model
+registration, revision-bound embedding jobs, immutable uploads and pinned
+two-clock cosine search. The existing lexical and typed query endpoints remain
+unchanged.
