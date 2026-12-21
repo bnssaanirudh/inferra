@@ -25,3 +25,32 @@ PYTHONPATH=tools python3 -m retrieval.metrics --qrels path/to/qrels/test.tsv --r
 ```
 
 Predictions use one JSONL row per judged query: `{"query_id":"q1","document_ids":["d1","d2"]}`. Report macro recall@10/100, nDCG@10 with linear relevance gain, MRR@10 including missing judged-query rankings as zero, and SHA-256 input identities. Extra queries, duplicates, and no-positive judgment sets are rejected. Use official BEIR SciFact test qrels and frozen held-out predictions; no actual BEIR retrieval run is asserted here. Timing, build cost and memory, ANN recall against exact cosine, and additional domain validation remain to be measured.
+
+## Full SciFact neural benchmark
+
+The v0.7 qualification command pins the Apache-2.0 MiniLM model
+`sentence-transformers/all-MiniLM-L6-v2@c9745ed1d9f207416be6d2e6f8de32d1f16199bf`
+(384-dimensional output). The official BEIR archive is obtained from the
+[BEIR project download host](https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip).
+Use Python 3.11, CPU PyTorch 2.7.1, and the checked-in benchmark dependencies.
+The full 5,183-document / 300-judged-query denominator is mandatory.
+```bash
+python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+python -m pip install -r tools/retrieval/requirements-benchmark.txt
+PYTHONPATH=tools OPENBLAS_NUM_THREADS=2 python -m retrieval.beir_bench \
+  --archive /path/to/scifact.zip --workspace data/raw/beir-work \
+  --evidence data/raw/beir-evidence --binary target/release/inferra
+```
+The benchmark replays title+text as lexical-only revisions using a fixed
+benchmark timestamp, compacts the native index, and queries the actual Rust
+HTTP BM25 endpoint. The MiniLM model generates normalized embeddings in
+batches and persists them in the version-bound vector catalog; the first
+query is cross-checked against an independent exact array reference.
+It builds one pinned HNSW generation and evaluates native BM25, exact dense,
+HNSW and RRF on the same official test judgments. The fixed initial HNSW
+parameters are M=16, efConstruction=100, efSearch=128, seed=17. No test-set
+tuning or reranking; the report contains ranking hashes, model revision,
+dataset hashes, software versions, latency per ranking stage, build
+timings, and measured relevance / exact-neighbor recall. No raw corpus is
+published. The benchmark is not a historical HNSW serving benchmark;
+the native catalog remains the snapshot-visibility reference.
