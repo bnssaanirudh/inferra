@@ -74,3 +74,9 @@ external-data, load, production-security or scale qualification.
 The later automatic-refresh change adds an optional separate process. Follow
 [local-worker.md](local-worker.md) to configure automatic polling and bounded
 job processing. This is not a production event-driven scheduler.
+
+### Recovery
+
+Use the [offline backup and recovery command](backup-recovery.md) after
+stopping the service, worker and source ingestion. Restore into a new
+workspace with a fresh credential.
