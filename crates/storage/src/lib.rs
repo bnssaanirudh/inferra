@@ -5,8 +5,9 @@ pub mod store;
 
 pub use error::StorageError;
 pub use lexical_segments::{
-    compact_lexical_segments_tx, index_live_revision_tx, search_persistent_segments_tx,
-    segment_stats_tx, SegmentCompactionResult, SegmentStats,
+    compact_lexical_segments_tx, index_live_revision_tx, lexical_corpus_stats_tx,
+    search_persistent_segments_tx, search_persistent_segments_with_stats_tx, segment_stats_tx,
+    LexicalCorpusStats, SegmentCompactionResult, SegmentStats,
 };
 pub use migrations::{run_migrations, LATEST_SCHEMA_VERSION};
 pub use store::{

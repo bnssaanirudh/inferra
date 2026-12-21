@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use rusqlite::{params, types::Value, Transaction};
 use serde::{Deserialize, Serialize};
@@ -85,6 +85,54 @@ pub fn index_live_revision_tx(
     Ok(())
 }
 
+/// Corpus normalization at a specific immutable watermark. Only reuse this
+/// value against the same database; later writes do not change historical W.
+#[derive(Debug, Clone, Copy)]
+pub struct LexicalCorpusStats {
+    watermark: i64,
+    n_docs: i64,
+    total_len: i64,
+}
+
+pub fn lexical_corpus_stats_tx(
+    tx: &Transaction<'_>,
+    target_watermark: i64,
+) -> Result<LexicalCorpusStats, StorageError> {
+    let (n_docs, total_len): (i64, i64) =
+        if target_watermark == crate::store::committed_watermark_tx(tx)? {
+            tx.query_row(
+                "SELECT COUNT(*), COALESCE(SUM(lds.doc_len), 0)
+                 FROM documents d
+                 JOIN lexical_doc_stats lds
+                   ON lds.document_id = d.document_id
+                  AND lds.accepted_watermark = d.latest_watermark
+                 WHERE d.latest_tombstone = 0",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?
+        } else {
+            tx.query_row(
+                "WITH ranked AS (
+                    SELECT revision_id, tombstone,
+                           ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY accepted_watermark DESC) AS rn
+                    FROM revisions
+                    WHERE accepted_watermark <= ?1
+                 )
+                 SELECT COUNT(*), COALESCE(SUM(lds.doc_len), 0)
+                 FROM ranked r
+                 JOIN lexical_doc_stats lds ON lds.revision_id = r.revision_id
+                 WHERE r.rn = 1 AND r.tombstone = 0",
+                params![target_watermark],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?
+        };
+    Ok(LexicalCorpusStats {
+        watermark: target_watermark,
+        n_docs,
+        total_len,
+    })
+}
+
 /// Execute deterministic BM25 retrieval directly over persistent SQLite lexical segments
 /// at `target_watermark`, without fetching or re-tokenizing document content.
 pub fn search_persistent_segments_tx(
@@ -94,21 +142,25 @@ pub fn search_persistent_segments_tx(
     target_watermark: i64,
 ) -> Result<(usize, Vec<SearchHit>), StorageError> {
     validate_search_request(query, top_k)?;
+    let stats = lexical_corpus_stats_tx(tx, target_watermark)?;
+    search_persistent_segments_with_stats_tx(tx, query, top_k, target_watermark, stats)
+}
 
-    let (n_docs, total_len): (i64, i64) = tx.query_row(
-        "WITH ranked AS (
-            SELECT revision_id, tombstone,
-                   ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY accepted_watermark DESC) AS rn
-            FROM revisions
-            WHERE accepted_watermark <= ?1
-         )
-         SELECT COUNT(*), COALESCE(SUM(lds.doc_len), 0)
-         FROM ranked r
-         JOIN lexical_doc_stats lds ON lds.revision_id = r.revision_id
-         WHERE r.rn = 1 AND r.tombstone = 0",
-        params![target_watermark],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )?;
+/// Equivalent retrieval with precomputed normalization for this same database.
+pub fn search_persistent_segments_with_stats_tx(
+    tx: &Transaction<'_>,
+    query: &str,
+    top_k: usize,
+    target_watermark: i64,
+    stats: LexicalCorpusStats,
+) -> Result<(usize, Vec<SearchHit>), StorageError> {
+    validate_search_request(query, top_k)?;
+    if stats.watermark != target_watermark {
+        return Err(StorageError::Internal("lexical stats watermark mismatch".into()));
+    }
+    let LexicalCorpusStats {
+        n_docs, total_len, ..
+    } = stats;
 
     let total_live_documents = n_docs as usize;
     if total_live_documents == 0 || total_len == 0 {
@@ -128,22 +180,17 @@ pub fn search_persistent_segments_tx(
         .map(|i| format!("?{}", i + 2))
         .collect();
     let sql = format!(
-        "WITH ranked AS (
-            SELECT revision_id, document_id, entity_id, version, tombstone,
-                   ROW_NUMBER() OVER (PARTITION BY document_id ORDER BY accepted_watermark DESC) AS rn
-            FROM revisions
-            WHERE accepted_watermark <= ?1
-         ),
-         visible AS (
-            SELECT revision_id, document_id, entity_id, version
-            FROM ranked
-            WHERE rn = 1 AND tombstone = 0
-         )
-         SELECT lp.term, v.document_id, v.entity_id, v.version, lds.doc_len, lp.tf
+        "SELECT lp.term, lds.document_id, lds.entity_id, lds.version, lds.doc_len, lp.tf
          FROM lexical_postings lp
-         JOIN visible v ON v.revision_id = lp.revision_id
          JOIN lexical_doc_stats lds ON lds.revision_id = lp.revision_id
-         WHERE lp.term IN ({})",
+         WHERE lp.term IN ({})
+           AND lp.accepted_watermark <= ?1
+           AND NOT EXISTS (
+               SELECT 1 FROM revisions later
+               WHERE later.document_id = lp.document_id
+                 AND later.accepted_watermark > lp.accepted_watermark
+                 AND later.accepted_watermark <= ?1
+           )",
         placeholders.join(", ")
     );
 
@@ -172,7 +219,7 @@ pub fn search_persistent_segments_tx(
         doc_len: i64,
         tf: i64,
     }
-    let mut term_postings: HashMap<String, Vec<PostingRow>> = HashMap::new();
+    let mut term_postings: BTreeMap<String, Vec<PostingRow>> = BTreeMap::new();
     for r in rows {
         let (term, doc_id, entity_id, version, doc_len, tf) = r?;
         term_postings.entry(term).or_default().push(PostingRow {

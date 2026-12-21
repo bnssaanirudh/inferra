@@ -1,9 +1,16 @@
 name: Native lexical scale and mixed-load qualification
 on:
   push:
-    branches: ["feature/v0.9-scale-qualification"]
+    branches: ["feature/v0.9-scale-qualification", "feature/v0.9-lexical-fast-path"]
   workflow_dispatch:
 jobs:
+  rust-regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
   scale:
     runs-on: ubuntu-latest
     timeout-minutes: 55
