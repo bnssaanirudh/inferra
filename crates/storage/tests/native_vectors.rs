@@ -210,7 +210,7 @@ fn v2_database_upgrades_and_backfills_existing_revision_jobs() {
             [sha256_hex(b"old revision 1")]).unwrap();
     }
     let store = Storage::open(&path).unwrap();
-    assert_eq!(store.schema_version(), 3);
+    assert_eq!(store.schema_version(), 4);
     assert_eq!(store.current_watermark().unwrap(), 1);
     let fingerprint = store
         .register_embedding_model(model('a'))
@@ -233,5 +233,5 @@ fn v2_database_upgrades_and_backfills_existing_revision_jobs() {
         "old"
     );
     drop(store);
-    assert_eq!(Storage::open(&path).unwrap().schema_version(), 3);
+    assert_eq!(Storage::open(&path).unwrap().schema_version(), 4);
 }
