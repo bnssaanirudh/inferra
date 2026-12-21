@@ -3,11 +3,13 @@ use rusqlite::{params, Connection};
 use crate::error::StorageError;
 use crate::lexical_segments::index_live_revision_tx;
 
-pub const LATEST_SCHEMA_VERSION: i64 = 2;
+pub const LATEST_SCHEMA_VERSION: i64 = 3;
 
 const MIGRATION_0001: &str = include_str!("../../../migrations/0001_init.sql");
 const MIGRATION_0002: &str =
     include_str!("../../../migrations/0002_v02_segments_and_watermarks.sql");
+
+const MIGRATION_0003: &str = include_str!("../../../migrations/0003_native_embeddings.sql");
 
 /// Apply embedded versioned SQL migrations idempotently inside transactions.
 pub fn run_migrations(conn: &mut Connection) -> Result<(), StorageError> {
@@ -78,6 +80,16 @@ pub fn run_migrations(conn: &mut Connection) -> Result<(), StorageError> {
         tx.execute(
             "INSERT OR IGNORE INTO schema_migrations (version, applied_at) VALUES (2, datetime('now'))",
             params![],
+        )?;
+        tx.commit()?;
+    }
+
+    if current < 3 {
+        let tx = conn.transaction()?;
+        tx.execute_batch(MIGRATION_0003)?;
+        tx.execute(
+            "INSERT INTO schema_migrations (version, applied_at) VALUES (3, datetime('now'))",
+            [],
         )?;
         tx.commit()?;
     }
