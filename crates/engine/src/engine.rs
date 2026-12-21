@@ -12,13 +12,12 @@ use inferra_core::{
 };
 use inferra_storage::{
     committed_watermark_tx, lexical_corpus_stats_tx, load_all_query_plans_tx,
-    load_document_revision_at_tx,
-    load_live_documents_at_tx, load_live_entity_revisions_at_tx, load_persisted_answer_tx,
-    load_query_plan_tx, prepare_and_write_revision_tx, processed_watermark_tx,
-    search_persistent_segments_with_stats_tx, set_committed_watermark_tx, set_processed_watermark_tx,
-    watermark_status_tx, ChangeGroup, FailureHook, LexicalCorpusStats, MutationReceipt,
-    SegmentCompactionResult,
-    SegmentStats, Storage, StorageError, WatermarkStatus, WriteRevisionOutcome,
+    load_document_revision_at_tx, load_live_documents_at_tx, load_live_entity_revisions_at_tx,
+    load_persisted_answer_tx, load_query_plan_tx, prepare_and_write_revision_tx,
+    processed_watermark_tx, search_persistent_segments_with_stats_tx, set_committed_watermark_tx,
+    set_processed_watermark_tx, watermark_status_tx, ChangeGroup, FailureHook, LexicalCorpusStats,
+    MutationReceipt, SegmentCompactionResult, SegmentStats, Storage, StorageError, WatermarkStatus,
+    WriteRevisionOutcome,
 };
 
 use crate::predicate_index::PredicateRefutationIndex;
@@ -892,9 +891,8 @@ impl Engine {
                             stats
                         }
                     };
-                    let (total_live_documents, hits) = search_persistent_segments_with_stats_tx(
-                        tx, text, top_k, target_w, stats,
-                    )?;
+                    let (total_live_documents, hits) =
+                        search_persistent_segments_with_stats_tx(tx, text, top_k, target_w, stats)?;
                     Ok(SearchResponse {
                         watermark: target_w,
                         total_live_documents,
