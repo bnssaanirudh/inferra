@@ -17,19 +17,22 @@ from .edgar import acquire_issuer
 
 class JsonFetcher:
     def __init__(self, cache: Path, user_agent: str, *, opener=urllib.request.urlopen,
-                 sleep=time.sleep, min_interval=0.5, retries=3, max_bytes=20 * 1024 * 1024):
-        if not user_agent.strip() or "@" not in user_agent:
-            raise ValueError("descriptive User-Agent with contact email required")
+                 sleep=time.sleep, min_interval=0.5, retries=3, max_bytes=20 * 1024 * 1024, timeout=30):
+        if not user_agent.strip() or ("@" not in user_agent and "https://" not in user_agent):
+            raise ValueError("descriptive User-Agent with contact email or project URL required")
         self.cache = cache
         cache.mkdir(parents=True, exist_ok=True)
         self.user_agent, self.opener, self.sleep = user_agent, opener, sleep
         self.min_interval, self.retries, self.max_bytes = min_interval, retries, max_bytes
+        self.timeout = timeout
         self.last_request = float("-inf")
 
     def __call__(self, url):
         u = urlsplit(url)
         if u.scheme != "https" or u.netloc not in {"en.wikipedia.org", "data.sec.gov"}:
             raise ValueError("unsupported acquisition host")
+        if u.netloc == "data.sec.gov" and "@" not in self.user_agent:
+            raise ValueError("SEC acquisition requires a contact email")
         path = self.cache / (sha256(url.encode()) + ".json")
         if path.exists():
             cached = json.loads(path.read_text())
@@ -42,7 +45,7 @@ class JsonFetcher:
             self.last_request = time.monotonic()
             req = urllib.request.Request(url, headers={"User-Agent": self.user_agent, "Accept": "application/json"})
             try:
-                with self.opener(req, timeout=30) as response:
+                with self.opener(req, timeout=self.timeout) as response:
                     raw = response.read(self.max_bytes + 1)
                 if len(raw) > self.max_bytes:
                     raise ValueError("response exceeds configured size cap")
