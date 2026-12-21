@@ -1,0 +1,15 @@
+.git
+.superpowers
+target
+evidence
+data/raw
+local-workspace
+tmp
+**/__pycache__
+**/*.pyc
+**/*.db
+**/*.db-wal
+**/*.db-shm
+**/*.sqlite
+**/.env
+**/.env.*

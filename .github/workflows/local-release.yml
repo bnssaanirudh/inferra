@@ -1,0 +1,52 @@
+name: Local release packaging and integrated tests
+on:
+  push:
+    branches: ["feature/v0.9-local-release"]
+  workflow_dispatch:
+jobs:
+  container:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      INFERRA_PORT: 18081
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build and initialize offline demo
+        run: |
+          docker compose -f compose.local.yaml build dashboard
+          token="$(docker compose -f compose.local.yaml run --rm init)"
+          echo "::add-mask::$token"
+          test "${#token}" -ge 32
+          printf '%s' "$token" > "$RUNNER_TEMP/inferra-token"
+          chmod 600 "$RUNNER_TEMP/inferra-token"
+          docker compose -f compose.local.yaml up --no-build -d dashboard worker
+      - name: Validate loopback, authentication, fixture, worker, and non-overwrite
+        run: |
+          set -eu
+          token="$(cat "$RUNNER_TEMP/inferra-token")"
+          base=http://127.0.0.1:$INFERRA_PORT
+          for i in $(seq 1 30); do curl --fail --silent "$base/health" >/dev/null && break; sleep 1; done
+          curl --fail --silent "$base/health"
+          test "$(curl --silent --output /dev/null --write-out '%{http_code}' "$base/api/overview")" = 401
+          curl --fail --silent -H "Authorization: Bearer $token" "$base/api/overview" | python3 -c 'import json,sys; x=json.load(sys.stdin); assert x["tenant"]=="local" and x["source_watermark"]>0'
+          docker compose -f compose.local.yaml run --rm worker service.worker --config /workspace/demo/tenant/config.json --once
+          if docker compose -f compose.local.yaml run --rm init >/dev/null 2>&1; then exit 1; fi
+          curl --fail --silent -H "Authorization: Bearer $token" "$base/api/overview" >/dev/null
+      - name: Tear down disposable CI-only workspace
+        if: always()
+        run: |
+          rm -f "$RUNNER_TEMP/inferra-token"
+          docker compose -f compose.local.yaml down --volumes
+  regression:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo test --workspace --locked
+      - run: cargo build --release --locked --bin inferra
+      - run: python -m pip install numpy==1.26.4 hnswlib==0.8.0
+      - run: INFERRA_BIN="$PWD/target/release/inferra" python -m unittest discover -s tests -v

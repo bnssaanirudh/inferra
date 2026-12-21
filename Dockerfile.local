@@ -1,0 +1,22 @@
+# Local operator demo only; no public listener or model download.
+FROM rust:1-bookworm AS builder
+WORKDIR /app
+COPY Cargo.toml Cargo.lock ./
+COPY crates ./crates
+COPY migrations ./migrations
+RUN cargo build --release --locked --bin inferra
+
+FROM python:3.11-slim-bookworm
+RUN groupadd -g 10001 inferra && useradd -u 10001 -g inferra -M inferra \
+    && mkdir -m 700 /workspace && chown inferra:inferra /workspace
+COPY --from=builder /app/target/release/inferra /usr/local/bin/inferra
+COPY tools/generic /app/tools/generic
+COPY tools/retrieval /app/tools/retrieval
+COPY tools/watch /app/tools/watch
+COPY tools/service /app/tools/service
+COPY fixtures/manual_mutations.jsonl /app/fixtures/manual_mutations.jsonl
+ENV PYTHONPATH=/app/tools PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+USER 10001:10001
+WORKDIR /workspace
+ENTRYPOINT ["python3", "-m"]
+CMD ["service.server","--config","/workspace/demo/tenant/config.json"]
