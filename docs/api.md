@@ -31,7 +31,7 @@ Returns service readiness, version, schema version, dual watermark lag state, an
 {
   "status": "ok",
   "version": "0.2.0",
-  "schema_version": 3,
+  "schema_version": 4,
   "current_watermark": 0,
   "committed_watermark": 0,
   "processed_watermark": 0,
@@ -170,3 +170,8 @@ See [native dense exact retrieval](native-dense.md) for local-only model
 registration, revision-bound embedding jobs, immutable uploads and pinned
 two-clock cosine search. The existing lexical and typed query endpoints remain
 unchanged.
+
+### Native reviewed typed experimental endpoints
+
+See [native reviewed typed queries](native-typed.md) for schema registration,
+immutable revision-bound annotation and exact two-clock typed retrieval.
