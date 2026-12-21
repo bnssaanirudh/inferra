@@ -1,10 +1,25 @@
-# Inferra (`v0.2.0`)
+# Inferra — v0.9 development candidate
 
 **Owner:** Badampudi Agasthya Anirudh · VIT Vellore  
 **Reference Specification:** [Inferra_Implementation_01.md](Inferra_Implementation_01.md)  
 **Repository:** https://github.com/bnssaanirudh/inferra
 
 Inferra is a Rust-first versioned lexical retrieval and exact typed-query engine backed by SQLite (`rusqlite 0.44` / bundled `libsqlite3-sys 0.41`). It detects when a previously valid query answer becomes incomplete after the corpus changes—including when a newly qualifying entity enters the corpus without altering any previously cited document.
+
+## Current development candidate
+
+The stacked development drafts extend the native v0.2 engine with actual-source
+acquisition/replay, reviewed generic schemas, revision-bound dense retrieval,
+reference HNSW/hybrid benchmarking, saved-watch polling, a localhost dashboard,
+offline recovery and a containerized local demo. These are not all native
+Rust features. The latest measured evidence, explicit failures and remaining
+release gates are tracked in the [qualification ledger](docs/release-qualification-plan.md).
+No production deployment or release tag is implied.
+
+**Try the local operator application:** see the [native quick start](docs/local-service.md)
+or the [Linux Docker Compose package](docs/local-container.md).
+The workspace's reviewed annotations, vector catalog and watch registry are
+separate local stores. Keep credentials and source data private.
 
 ## Key Capabilities (`v0.2.0`)
 
@@ -79,4 +94,4 @@ Historical `v0.1.0-alpha` runs (`smoke-seed17`, `smoke-seed42-fixed`, `default-s
 
 - **`cargo audit`**: `0` security vulnerabilities after upgrading `rusqlite` `0.32.1 -> 0.44.0` (`libsqlite3-sys 0.41.0`, resolving `RUSTSEC-2026-0459` / CVE-2026-119375). One informational unmaintained warning remains for `chrono 0.4.46` (`RUSTSEC-2026-0543`, no patched release available).
 - **Local Docker validation**: [Dockerfile](Dockerfile) is included and wired into `.github/workflows/ci.yml` (`docker-smoke` job), but was not built locally because the Windows `com.docker.service` daemon was stopped in this environment.
-- **Explicitly out of scope**: Dense/neural retrieval, HNSW, PyTorch training, BEIR SciFact evaluation, general NLP/LLM extraction, arbitrary Boolean logic/joins, distributed consensus, and production auth/TLS.
+- **Remaining production limits**: integrated native transactional dense/ANN and generic schemas, autonomous general NLP extraction, arbitrary Boolean logic/joins, distributed consensus, production auth/TLS, and managed deployment. See the qualification ledger for the measured Python-sidecar and benchmark scope.

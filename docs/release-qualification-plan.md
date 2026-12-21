@@ -1,13 +1,54 @@
-# Inferra remaining release qualification plan (2026-12-21)
+# Inferra release qualification ledger — 2026-12-21
 
-This is the execution ledger for the next stacked draft, based on PR #7. No merge, tag, or public deployment is authorized. Existing exact-engine semantics must remain unchanged. Treat all corpus and benchmark results as measured only when a committed CI run produces evidence.
+**Scope:** stacked drafts; no merge, public deployment or tag authorized. Keep
+existing exact-engine semantics unchanged. Evidence is attached to immutable CI
+runs. Passing execution is not equivalent to passing a scientific hypothesis.
 
-## Work packages and acceptance
+| Work package | Status | Evidence / acceptance |
+|---|---|---|
+| Q01 Actual source acquisition/replay | Wikipedia PASS; SEC pending | [120 revisions](https://github.com/bnssaanirudh/inferra/actions/runs/50719592264), [1,000 pages / W1110](https://github.com/bnssaanirudh/inferra/actions/runs/50720982376). 110 parent-linked events, 108 content changes, zero skips, identical retry watermark. SEC requires private Actions contact secret; no raw source in evidence. |
+| Q02 Neural retrieval benchmark | PASS within offline/reference scope | [Full BEIR SciFact test](https://github.com/bnssaanirudh/inferra/actions/runs/50719909666); pinned CPU MiniLM, native BM25, exact dense, HNSW and RRF rankings, hashes, quality and timings. Not native incremental neural indexing. |
+| Q03 Offline recovery | PASS | [60 integrated tests](https://github.com/bnssaanirudh/inferra/actions/runs/50720296522). Four-store backup and new workspace restore with digest and relationship validation, fresh token, lease invalidation. |
+| Q04 Scale/mixed load | Correctness PASS; initial 100k latency FAIL; retest | [Initial 10k/100k benchmark](https://github.com/bnssaanirudh/inferra/actions/runs/50720723357); [optimized native path](https://github.com/bnssaanirudh/inferra/actions/runs/50721806664). 280 checks per size; 10 clients, p95 target 300 ms. Synthetic passages only. |
+| Q05 Reconcile tests and package local service | Packaged, CI qualification pending | Local Docker demo, private volume, loopback, worker and backup instructions. Final Rust/Python and Docker checks must pass before local release candidate approval. |
+| Q06 Exploratory learned revision risk | Experimental run PASS; policy hypothesis FAIL | [Held-out risk experiment](https://github.com/bnssaanirudh/inferra/actions/runs/50721197265). The learned policy missed the only positive held-out automatic lexical change. Do not deploy; conservative refresh remains enabled. |
 
-- [ ] Q01: Bounded actual Wikimedia/SEC acquisition, manifest integrity, actual replay and idempotent retry. Provide a sample with 10 pages and 12 revisions each; count actual parent-linked changes, not metadata or synthetic events. For SEC use a separately provided contact secret, never publish it. Report network/permissions errors and missing data; do not publish raw source content. Expansion to 1,000 source documents and reviewed change labels is a separate release gate.
-- [ ] Q02: Reproducible BEIR SciFact official test experiment. Pin CPU MiniLM revision and dependencies, validate all corpus, query and qrel IDs, retain SHA-256 hashes, exact cosine, HNSW, lexical BM25 and RRF rankings, relevance and ANN recall, timings and resource information. Fixed parameters; do not tune on test. Use the full official test split. A separate reference lexical ranker is not native Rust BM25; report that distinction.
-- [ ] Q03: Local operational recovery: quiesced four-database backup, integrity manifest, restore to new private workspace; fail closed on tamper, no overwrite, rewrite local sidecar bindings only after verified copy, test historical answer and queue recovery. Do not call this a distributed snapshot or online backup.
-- [ ] Q04: End-to-end scale and concurrency qualification: deterministic, labeled synthetic workload at 10k/100k passages, record workload/hardware, independent correctness checks, latency distribution and explicit gates. Publish measurement evidence and failures, not unsupported release claims.
-- [ ] Q05: Reconcile full branch tests, release status, remaining blockers and user documentation. Real adjudicated change labels, calibrated learned refresh, full native schema integration, OIDC/RBAC and production deployment remain gates until implemented and measured.
+## Remaining gates, in order
 
-Ruling: use existing Python sidecars rather than change Rust semantics for Q01–Q03. Independent qualification experiments are not proof of native incremental generic-schema or dense index updates. Cost if wrong: prototype cannot claim production-grade native performance; report distinct measurements. The environment has no local Rust compiler or direct external data/model network; compiled and network qualification is delegated to GitHub Actions, and failures remain explicit.
+1. **P0: close qualification on the latest cumulative draft.** Verify every
+   required Rust regression, Python integration and local container smoke
+   check; inspect performance retest artifacts. Reconcile stacked PRs in order
+   after owner review; no unreviewed merge. Re-run checks on the actual release
+   commit and remeasure latency on a matched host before claiming speedup.
+2. **P0: SEC acquisition.** An owner with repository settings access adds
+   `INFERRA_SEC_CONTACT` as a private Actions secret (approved SEC-only contact),
+   then runs Live source qualification. Respect SEC identifying-header and
+   rate-limit requirements. Record metadata, source and revision IDs,
+   manifest and replay results. Never put the contact in code or artifacts.
+3. **P0: independent semantic change validation.** Collect reviewed labels on
+   at least 1,000 actual change events, with sufficient positive change cases,
+   grouped source/time splits, blinded adjudication, disagreement analysis, and
+   immutable held-out cohort. Compare sound selective, full, periodic and
+   citation-only refresh with misses, p95 staleness, and measured cost; require
+   no observed held-out misses at the stated efficiency target, report
+   uncertainty and abstention. Keep the conservative policy until qualified.
+4. **P1: native integration.** Bring reviewed generic schema/annotation
+   evaluation and revision-bound dense indexing into the transactional Rust
+   engine with versioned migration, outbox, durable ANN updates, exact fallback,
+   compaction and snapshot isolation. Re-run independent oracle, adversarial
+   revisions, fault-injection and model-pinned evaluation. Existing sidecars
+   and reference HNSW benchmark are not substitutes.
+5. **P1: watch scale.** Qualify sustained 1,000 saved typed queries using
+   realistic revisions, multiple tenants, cold/hot restart, mixed concurrent
+   reads/writes, stale exposure and job retry/lease behavior. Freeze workload,
+   budgets and measured thresholds before testing.
+6. **P1: production hardening and deployment.** Choose target hosting, implement
+   OIDC, role- and tenant-scoped authorization, TLS, rate limiting, security
+   audit logs, secrets rotation, encrypted independent backups, health/SLOs,
+   managed deployment, rollback and load/security testing. Confirm cost and
+   exposure boundaries with owner before deploying.
+
+These are release gates, not claims of universal correctness. The local
+environment cannot compile Rust or run Docker; actual checks run on GitHub
+Actions. A reference local product and a production distributed service have
+different acceptance criteria.
