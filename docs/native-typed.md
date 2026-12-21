@@ -32,3 +32,10 @@ documents (use explicit scope on larger corpora), uses a full snapshot scan,
 does not yet supply a native watch registry or selective index, and does not
 auto-migrate the separate Python catalog or its hashes. Never expose the
 private native HTTP listener publicly.
+
+The native reviewed query also bounds each evidence span to 4 KiB, cumulative
+confirmed quote bytes to 8 MiB and evidence/reason records to 10,000 per
+query. A query exceeding a bound returns an explicit error; narrow its scope.
+The CLI HTTP server omits the experimental native vector and typed routes when
+bound to a non-loopback address. Existing legacy routes are unchanged; this
+is a local protection, not OIDC/RBAC or a production security boundary.

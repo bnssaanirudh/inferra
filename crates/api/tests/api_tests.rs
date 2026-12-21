@@ -717,3 +717,32 @@ async fn native_dense_http_uses_pinned_revision_and_embedding_clocks() {
         first
     );
 }
+
+#[tokio::test]
+async fn experimental_native_endpoints_are_disabled_on_non_loopback_listener() {
+    let dir = tempdir().unwrap();
+    let engine = Engine::open(dir.path().join("restricted.db"), EngineConfig::default()).unwrap();
+    let app = inferra_api::routes::build_router_for_listener(engine, false);
+    let (status, _) = send_json(&app, "GET", "/health", None).await;
+    assert_eq!(status, StatusCode::OK);
+    for uri in [
+        "/vectors/job-content",
+        "/vectors/models",
+        "/typed/annotations",
+        "/typed/search",
+    ] {
+        let resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri(uri)
+                    .header("content-type", "application/json")
+                    .body(Body::from("{}"))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(resp.status(), StatusCode::NOT_FOUND);
+    }
+}

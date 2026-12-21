@@ -12,7 +12,10 @@ use tower_http::timeout::TimeoutLayer;
 
 use inferra_core::{DocumentMutationInput, TypedQueryInput};
 use inferra_engine::{Engine, ExtractAndIngestInput, ExtractApplyResult, SCOPE_NOTICE};
-use inferra_storage::native_typed::{AnnotationInput, AnnotationReceipt, SchemaInput, SchemaReceipt, TypedSearchInput, TypedSearchResponse};
+use inferra_storage::native_typed::{
+    AnnotationInput, AnnotationReceipt, SchemaInput, SchemaReceipt, TypedSearchInput,
+    TypedSearchResponse,
+};
 use inferra_storage::native_vectors::{
     DenseSearchRequest, DenseSearchResponse, EmbeddingInput, EmbeddingJob, EmbeddingReceipt,
     JobContent, JobContentRequest, ModelReceipt, ModelSpec, PendingRequest,
@@ -58,13 +61,19 @@ pub struct ChangesResponse {
 }
 
 pub async fn serve(listener: tokio::net::TcpListener, engine: Engine) -> std::io::Result<()> {
-    let app = build_router(engine);
+    let app = build_router_for_listener(engine, listener.local_addr()?.ip().is_loopback());
     axum::serve(listener, app).await
 }
 
 pub fn build_router(engine: Engine) -> Router {
+    build_router_for_listener(engine, true)
+}
+
+/// The experimental native endpoints include raw source content and must only
+/// be installed on a private loopback listener. Legacy routes are unchanged.
+pub fn build_router_for_listener(engine: Engine, native_local: bool) -> Router {
     let state = AppState { engine };
-    Router::new()
+    let router = Router::new()
         .route("/health", get(health))
         .route("/watermark", get(get_watermark))
         .route("/documents", post(post_document))
@@ -72,15 +81,21 @@ pub fn build_router(engine: Engine) -> Router {
         .route("/queries", post(post_query))
         .route("/queries/:id", get(get_query))
         .route("/search", post(post_search))
-        .route("/vectors/models", post(post_vector_model))
-        .route("/vectors/pending", post(post_vector_pending))
-        .route("/vectors/job-content", post(post_vector_content))
-        .route("/vectors/embedding", post(post_vector_embedding))
-        .route("/vectors/search", post(post_vector_search))
-        .route("/typed/schemas", post(post_typed_schema))
-        .route("/typed/annotations", post(post_typed_annotation))
-        .route("/typed/search", post(post_typed_search))
-        .route("/changes", get(get_changes))
+        .route("/changes", get(get_changes));
+    let router = if native_local {
+        router
+            .route("/vectors/models", post(post_vector_model))
+            .route("/vectors/pending", post(post_vector_pending))
+            .route("/vectors/job-content", post(post_vector_content))
+            .route("/vectors/embedding", post(post_vector_embedding))
+            .route("/vectors/search", post(post_vector_search))
+            .route("/typed/schemas", post(post_typed_schema))
+            .route("/typed/annotations", post(post_typed_annotation))
+            .route("/typed/search", post(post_typed_search))
+    } else {
+        router
+    };
+    router
         .layer(DefaultBodyLimit::max(MAX_HTTP_BODY_BYTES))
         .layer(TimeoutLayer::with_status_code(
             StatusCode::REQUEST_TIMEOUT,

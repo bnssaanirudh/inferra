@@ -1,8 +1,8 @@
 pub mod error;
 pub mod lexical_segments;
 pub mod migrations;
-pub mod native_vectors;
 pub mod native_typed;
+pub mod native_vectors;
 pub mod store;
 
 pub use error::StorageError;
