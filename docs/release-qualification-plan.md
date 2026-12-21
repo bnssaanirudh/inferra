@@ -9,7 +9,7 @@ runs. Passing execution is not equivalent to passing a scientific hypothesis.
 | Q01 Actual source acquisition/replay | Wikipedia PASS; SEC pending | [120 revisions](https://github.com/bnssaanirudh/inferra/actions/runs/50719592264), [1,000 pages / W1110](https://github.com/bnssaanirudh/inferra/actions/runs/50720982376). 110 parent-linked events, 108 content changes, zero skips, identical retry watermark. SEC requires private Actions contact secret; no raw source in evidence. |
 | Q02 Neural retrieval benchmark | PASS within offline/reference scope | [Full BEIR SciFact test](https://github.com/bnssaanirudh/inferra/actions/runs/50719909666); pinned CPU MiniLM, native BM25, exact dense, HNSW and RRF rankings, hashes, quality and timings. Not native incremental neural indexing. |
 | Q03 Offline recovery | PASS | [60 integrated tests](https://github.com/bnssaanirudh/inferra/actions/runs/50720296522). Four-store backup and new workspace restore with digest and relationship validation, fresh token, lease invalidation. |
-| Q04 Scale/mixed load | Correctness PASS; initial 100k latency FAIL; retest | [Initial 10k/100k benchmark](https://github.com/bnssaanirudh/inferra/actions/runs/50720723357); [optimized native path](https://github.com/bnssaanirudh/inferra/actions/runs/50721806664). 280 checks per size; 10 clients, p95 target 300 ms. Synthetic passages only. |
+| Q04 Scale/mixed load | Correctness and optimized latency PASS | [Initial 10k/100k benchmark](https://github.com/bnssaanirudh/inferra/actions/runs/50720723357); [optimized native path](https://github.com/bnssaanirudh/inferra/actions/runs/50721806664). 280 checks per size; optimized 100k at ten clients p95 40.55 ms (target 300 ms), 32 clients p95 191.85 ms; mixed visibility p95 59.67 ms. Different hosts; not a matched speedup comparison. Synthetic passages only. |
 | Q05 Reconcile tests and package local service | Packaged, CI qualification pending | Local Docker demo, private volume, loopback, worker and backup instructions. Final Rust/Python and Docker checks must pass before local release candidate approval. |
 | Q06 Exploratory learned revision risk | Experimental run PASS; policy hypothesis FAIL | [Held-out risk experiment](https://github.com/bnssaanirudh/inferra/actions/runs/50721197265). The learned policy missed the only positive held-out automatic lexical change. Do not deploy; conservative refresh remains enabled. |
 
@@ -38,7 +38,7 @@ runs. Passing execution is not equivalent to passing a scientific hypothesis.
    compaction and snapshot isolation. Re-run independent oracle, adversarial
    revisions, fault-injection and model-pinned evaluation. Existing sidecars
    and reference HNSW benchmark are not substitutes.
-5. **P1: watch scale.** Qualify sustained 1,000 saved typed queries using
+5. **P1: watch scale.** The single-tenant 1,000-watch synthetic qualification runs four clocks with independent exact numeric membership checks; it is pending CI. Still qualify sustained 1,000 saved typed queries using
    realistic revisions, multiple tenants, cold/hot restart, mixed concurrent
    reads/writes, stale exposure and job retry/lease behavior. Freeze workload,
    budgets and measured thresholds before testing.
