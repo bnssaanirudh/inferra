@@ -48,3 +48,23 @@ fail-closed, late-arrival snapshots, tombstone/restore, reopen, HTTP contract
 and the existing workspace suite. A persistent graph and automatic model
 worker, incremental ANN update/outbox, and pinned neural benchmark through the
 native API remain next steps.
+
+## Pinned CPU worker
+
+Install CPU PyTorch and the pinned benchmark dependencies described in
+[snapshot-retrieval.md](snapshot-retrieval.md). The bounded worker accepts only
+a literal loopback base, disables proxies and redirects, downloads the pinned
+MiniLM recipe with remote code disabled, verifies every fetched revision hash,
+validates numeric output and verifies the returned f32 byte digest.
+
+```bash
+PYTHONPATH=tools python -m retrieval.native_worker \
+  --base http://127.0.0.1:8080 --batch-size 32 --max-jobs 1000
+```
+
+It resumes pending work safely after restart and prints aggregate counts only.
+The full native SciFact workflow executes the worker on all 5,183 passages,
+runs 300 judged queries through the actual Rust HTTP endpoint, independently
+checks cosine scores and ranking membership, tests reopen, and records
+retrieval metrics and p95 latency. No source texts or vector bytes are uploaded
+as public evidence.
