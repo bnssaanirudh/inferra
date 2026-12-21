@@ -115,7 +115,10 @@ fn invalid(message: &str) -> StorageError {
 fn validate_spec(spec: &ModelSpec) -> Result<(), StorageError> {
     validate_non_empty_id("repository", &spec.repository, MAX_ID_LEN)?;
     if spec.revision.len() != 40
-        || !spec.revision.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        || !spec
+            .revision
+            .bytes()
+            .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
         || !(1..=MAX_DIMENSION).contains(&spec.dimension)
         || !matches!(spec.pooling.as_str(), "mean" | "cls" | "manual")
         || spec.normalization != "l2"
@@ -126,16 +129,20 @@ fn validate_spec(spec: &ModelSpec) -> Result<(), StorageError> {
 }
 
 fn load_model(tx: &Transaction<'_>, fingerprint: &str) -> Result<ModelSpec, StorageError> {
-    let stored: Option<String> = tx.query_row(
-        "SELECT spec_json FROM native_embedding_models WHERE fingerprint=?1",
-        [fingerprint],
-        |r| r.get(0),
-    ).optional()?;
-    let json = stored.ok_or_else(|| StorageError::not_found("MODEL_NOT_FOUND", "unknown embedding model"))?;
+    let stored: Option<String> = tx
+        .query_row(
+            "SELECT spec_json FROM native_embedding_models WHERE fingerprint=?1",
+            [fingerprint],
+            |r| r.get(0),
+        )
+        .optional()?;
+    let json = stored
+        .ok_or_else(|| StorageError::not_found("MODEL_NOT_FOUND", "unknown embedding model"))?;
     if sha256_hex(json.as_bytes()) != fingerprint {
         return Err(StorageError::Internal("model fingerprint mismatch".into()));
     }
-    let model: ModelSpec = serde_json::from_str(&json).map_err(|_| StorageError::Internal("invalid stored model".into()))?;
+    let model: ModelSpec = serde_json::from_str(&json)
+        .map_err(|_| StorageError::Internal("invalid stored model".into()))?;
     validate_spec(&model)?;
     Ok(model)
 }
@@ -144,7 +151,11 @@ fn vector_norm(vector: &[f32], dimension: usize) -> Result<f64, StorageError> {
     if vector.len() != dimension || vector.iter().any(|v| !v.is_finite()) {
         return Err(invalid("vector dimension or finiteness mismatch"));
     }
-    let norm = vector.iter().map(|&v| f64::from(v).powi(2)).sum::<f64>().sqrt();
+    let norm = vector
+        .iter()
+        .map(|&v| f64::from(v).powi(2))
+        .sum::<f64>()
+        .sqrt();
     if (norm - 1.0).abs() > 1e-4 {
         return Err(invalid("vector must be L2 normalized"));
     }
@@ -157,9 +168,14 @@ fn encode(vector: &[f32]) -> Vec<u8> {
 
 fn decode(bytes: &[u8], dimension: usize) -> Result<Vec<f32>, StorageError> {
     if bytes.len() != dimension * 4 {
-        return Err(StorageError::Internal("stored vector dimension mismatch".into()));
+        return Err(StorageError::Internal(
+            "stored vector dimension mismatch".into(),
+        ));
     }
-    Ok(bytes.chunks_exact(4).map(|v| f32::from_le_bytes([v[0],v[1],v[2],v[3]])).collect())
+    Ok(bytes
+        .chunks_exact(4)
+        .map(|v| f32::from_le_bytes([v[0], v[1], v[2], v[3]]))
+        .collect())
 }
 
 fn job_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<EmbeddingJob> {
@@ -175,34 +191,56 @@ fn job_row(r: &rusqlite::Row<'_>) -> rusqlite::Result<EmbeddingJob> {
 impl Storage {
     pub fn register_embedding_model(&self, spec: ModelSpec) -> Result<ModelReceipt, StorageError> {
         validate_spec(&spec)?;
-        let json = serde_json::to_string(&spec).map_err(|_| invalid("model serialization failed"))?;
+        let json =
+            serde_json::to_string(&spec).map_err(|_| invalid("model serialization failed"))?;
         let fingerprint = sha256_hex(json.as_bytes());
         self.with_write_tx(|tx, _| {
-            let prior: Option<String> = tx.query_row(
-                "SELECT spec_json FROM native_embedding_models WHERE fingerprint=?1",
-                [&fingerprint], |r| r.get(0),
-            ).optional()?;
+            let prior: Option<String> = tx
+                .query_row(
+                    "SELECT spec_json FROM native_embedding_models WHERE fingerprint=?1",
+                    [&fingerprint],
+                    |r| r.get(0),
+                )
+                .optional()?;
             if let Some(prior) = prior {
                 if prior != json {
                     return Err(StorageError::Internal("model fingerprint collision".into()));
                 }
-                return Ok(ModelReceipt { fingerprint, created: false });
+                return Ok(ModelReceipt {
+                    fingerprint,
+                    created: false,
+                });
             }
-            let count: i64 = tx.query_row("SELECT COUNT(*) FROM native_embedding_models", [], |r| r.get(0))?;
+            let count: i64 =
+                tx.query_row("SELECT COUNT(*) FROM native_embedding_models", [], |r| {
+                    r.get(0)
+                })?;
             if count >= MAX_MODELS {
-                return Err(StorageError::conflict("MODEL_LIMIT", "model capacity reached"));
+                return Err(StorageError::conflict(
+                    "MODEL_LIMIT",
+                    "model capacity reached",
+                ));
             }
-            tx.execute("INSERT INTO native_embedding_models VALUES (?1,?2)", params![fingerprint,json])?;
+            tx.execute(
+                "INSERT INTO native_embedding_models VALUES (?1,?2)",
+                params![fingerprint, json],
+            )?;
             tx.execute(
                 "INSERT INTO native_embedding_jobs(model,revision_id)
                  SELECT ?1,revision_id FROM revisions WHERE tombstone=0",
                 [&fingerprint],
             )?;
-            Ok(ModelReceipt { fingerprint, created: true })
+            Ok(ModelReceipt {
+                fingerprint,
+                created: true,
+            })
         })
     }
 
-    pub fn pending_embeddings(&self, req: PendingRequest) -> Result<Vec<EmbeddingJob>, StorageError> {
+    pub fn pending_embeddings(
+        &self,
+        req: PendingRequest,
+    ) -> Result<Vec<EmbeddingJob>, StorageError> {
         if req.after_revision_id < 0 || !(1..=MAX_PENDING).contains(&req.limit) {
             return Err(invalid("pending job cursor/limit invalid"));
         }
@@ -215,12 +253,18 @@ impl Storage {
                  WHERE j.model=?1 AND j.revision_id>?2 AND e.embedding_id IS NULL
                  ORDER BY j.revision_id LIMIT ?3",
             )?;
-            let rows = stmt.query_map(params![req.model,req.after_revision_id,req.limit], job_row)?;
+            let rows = stmt.query_map(
+                params![req.model, req.after_revision_id, req.limit as i64],
+                job_row,
+            )?;
             Ok(rows.collect::<rusqlite::Result<Vec<_>>>()?)
         })
     }
 
-    pub fn embedding_job_content(&self, req: JobContentRequest) -> Result<JobContent, StorageError> {
+    pub fn embedding_job_content(
+        &self,
+        req: JobContentRequest,
+    ) -> Result<JobContent, StorageError> {
         self.with_read_tx(|tx| {
             load_model(tx, &req.model)?;
             let item = tx.query_row(
@@ -276,7 +320,10 @@ impl Storage {
         })
     }
 
-    pub fn dense_search(&self, req: DenseSearchRequest) -> Result<DenseSearchResponse, StorageError> {
+    pub fn dense_search(
+        &self,
+        req: DenseSearchRequest,
+    ) -> Result<DenseSearchResponse, StorageError> {
         if !(1..=MAX_TOP_K).contains(&req.top_k) {
             return Err(invalid("top_k outside allowed range"));
         }

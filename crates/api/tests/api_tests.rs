@@ -665,33 +665,55 @@ async fn native_dense_http_uses_pinned_revision_and_embedding_clocks() {
     }))).await;
     assert_eq!(st, StatusCode::OK);
     let fingerprint = model["fingerprint"].as_str().unwrap();
-    let doc = |version| json!({
-        "document_id":"native-doc","version":version,"source_timestamp":"2026-12-18T09:00:00Z",
-        "content":format!("revision {version}"),"tombstone":false,"facts":[],
-        "extractor_version":"manual","idempotency_key":format!("native-{version}")
-    });
-    let (st, receipt) = send_json(&app,"POST","/documents",Some(doc(1))).await;
-    assert_eq!(st,StatusCode::CREATED);
-    let (st,jobs)=send_json(&app,"POST","/vectors/pending",Some(json!({"model":fingerprint,"limit":10}))).await;
-    assert_eq!(st,StatusCode::OK);
-    assert_eq!(jobs.as_array().unwrap().len(),1);
-    let (st,payload)=send_json(&app,"POST","/vectors/job-content",Some(json!({"model":fingerprint,"revision_id":jobs[0]["revision_id"]}))).await;
-    assert_eq!(st,StatusCode::OK);
-    assert_eq!(payload["content"],"revision 1");
-    assert_eq!(payload["job"]["content_hash"],receipt["content_hash"]);
+    let doc = |version| {
+        json!({
+            "document_id":"native-doc","version":version,"source_timestamp":"2026-12-18T09:00:00Z",
+            "content":format!("revision {version}"),"tombstone":false,"facts":[],
+            "extractor_version":"manual","idempotency_key":format!("native-{version}")
+        })
+    };
+    let (st, receipt) = send_json(&app, "POST", "/documents", Some(doc(1))).await;
+    assert_eq!(st, StatusCode::CREATED);
+    let (st, jobs) = send_json(
+        &app,
+        "POST",
+        "/vectors/pending",
+        Some(json!({"model":fingerprint,"limit":10})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(jobs.as_array().unwrap().len(), 1);
+    let (st, payload) = send_json(
+        &app,
+        "POST",
+        "/vectors/job-content",
+        Some(json!({"model":fingerprint,"revision_id":jobs[0]["revision_id"]})),
+    )
+    .await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(payload["content"], "revision 1");
+    assert_eq!(payload["job"]["content_hash"], receipt["content_hash"]);
     let (st,embedding)=send_json(&app,"POST","/vectors/embedding",Some(json!({
         "model":fingerprint,"document_id":"native-doc","version":1,"content_hash":receipt["content_hash"],"vector":[1.0,0.0]
     }))).await;
-    assert_eq!(st,StatusCode::OK);
-    let e=embedding["embedding_watermark"].as_i64().unwrap();
-    let q=|w| json!({"model":fingerprint,"watermark":w,"embedding_watermark":e,"query_vector":[1.0,0.0],"top_k":10});
-    let (st,first)=send_json(&app,"POST","/vectors/search",Some(q(1))).await;
-    assert_eq!(st,StatusCode::OK);
-    assert_eq!(first["hits"][0]["version"],1);
-    assert_eq!(first["hits"][0]["score"],1.0);
-    assert_eq!(send_json(&app,"POST","/documents",Some(doc(2))).await.0,StatusCode::CREATED);
-    let (st,missing)=send_json(&app,"POST","/vectors/search",Some(q(2))).await;
-    assert_eq!(st,StatusCode::CONFLICT);
-    assert_eq!(missing["code"],"INCOMPLETE_EMBEDDINGS");
-    assert_eq!(send_json(&app,"POST","/vectors/search",Some(q(1))).await.1,first);
+    assert_eq!(st, StatusCode::OK);
+    let e = embedding["embedding_watermark"].as_i64().unwrap();
+    let q = |w| json!({"model":fingerprint,"watermark":w,"embedding_watermark":e,"query_vector":[1.0,0.0],"top_k":10});
+    let (st, first) = send_json(&app, "POST", "/vectors/search", Some(q(1))).await;
+    assert_eq!(st, StatusCode::OK);
+    assert_eq!(first["hits"][0]["version"], 1);
+    assert_eq!(first["hits"][0]["score"], 1.0);
+    assert_eq!(
+        send_json(&app, "POST", "/documents", Some(doc(2))).await.0,
+        StatusCode::CREATED
+    );
+    let (st, missing) = send_json(&app, "POST", "/vectors/search", Some(q(2))).await;
+    assert_eq!(st, StatusCode::CONFLICT);
+    assert_eq!(missing["code"], "INCOMPLETE_EMBEDDINGS");
+    assert_eq!(
+        send_json(&app, "POST", "/vectors/search", Some(q(1)))
+            .await
+            .1,
+        first
+    );
 }
