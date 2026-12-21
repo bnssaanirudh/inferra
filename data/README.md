@@ -49,3 +49,12 @@ response caches or the contact address; outputs are small metadata-only
 evidence. Live failures are explicitly reported and the sample gate requires
 all ten wiki pages, at least 100 acquired parent links, and actual successful
 idempotent replay. This is not the 1,000-document or adjudicated-label gate.
+
+After the initial sample succeeds, the expansion command accepts
+`--target-documents 1000`. It preserves the ten history cohorts and uses
+bounded alphabetical nonredirect-page batches with fixed start titles for
+the remainder. Existing history identities are skipped rather than
+connecting an unrelated latest revision. Acquisition and replay document
+counts are both reported, and the gate requires the replayed target.
+This is a convenience sampling strategy, not statistically representative;
+only the history cohorts supply parent-linked revision events.

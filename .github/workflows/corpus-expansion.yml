@@ -1,0 +1,27 @@
+name: Thousand-document real-source qualification
+on:
+  push:
+    branches: ["feature/v0.8-corpus-expansion"]
+  workflow_dispatch:
+jobs:
+  qualification:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: python3 -m unittest discover -s tests -p test_corpus_expansion.py -v
+      - run: cargo build --release --locked --bin inferra
+      - name: Expand actual Wikipedia sample
+        env:
+          INFERRA_SEC_CONTACT: ${{ secrets.INFERRA_SEC_CONTACT }}
+        run: |
+          PYTHONPATH=tools python3 -m data.qualify --workspace "$RUNNER_TEMP/live-corpus" \
+            --evidence "$RUNNER_TEMP/corpus-evidence" --binary target/release/inferra --target-documents 1000
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: thousand-document-source-metadata
+          path: ${{ runner.temp }}/corpus-evidence
+          if-no-files-found: warn

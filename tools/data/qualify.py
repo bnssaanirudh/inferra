@@ -11,11 +11,13 @@ from .acquire import JsonFetcher
 from .edgar import acquire_issuer
 from .manifest import Manifest
 from .replay_real import plan_replay, write_jsonl, current_watermark
-from .wikimedia import acquire_page
+from .wikimedia import acquire_page, acquire_snapshot_pages
 
 WIKI_TITLES = ("SQLite", "Information retrieval", "PostgreSQL", "Database",
                "Search engine", "Apache Lucene", "Machine learning",
                "Data mining", "Computer science", "Natural language processing")
+EXPANSION_STARTS=("Algorithm","Biology","Computer","Database","Economics","Information","Machine",
+                  "Mathematics","Physics","Software","Statistics","Technology","Engineering")
 CIKS = ("320193", "789019", "1652044", "1018724", "1045810")
 PROJECT_AGENT = "Inferra research (https://github.com/bnssaanirudh/inferra)"
 
@@ -57,7 +59,10 @@ def main():
     p.add_argument('--evidence',type=Path,required=True)
     p.add_argument('--binary',type=Path,required=True)
     p.add_argument('--wiki-revisions',type=int,default=12)
+    p.add_argument('--target-documents',type=int,default=10)
     args=p.parse_args()
+    if not 10<=args.target_documents<=1000:
+        p.error('target-documents must be 10..1000')
     if not 2<=args.wiki_revisions<=25:
         p.error('bounded live qualification requires 2..25 revisions per page')
     args.workspace.mkdir(parents=True,exist_ok=False)
@@ -77,6 +82,17 @@ def main():
                 adapter(manifest,fetch,value,args.wiki_revisions)
             except (ValueError,KeyError,OSError) as exc:
                 failures.append({'family':family,'identity':value,'status':type(exc).__name__})
+    initial=summarize(manifest)
+    sample=initial['by_family'].get('wikimedia',{})
+    sample_gate=(sample.get('distinct_documents',0)==len(WIKI_TITLES) and sample.get('parent_linked_events',0)>=100)
+    if args.target_documents>10:
+        for start in EXPANSION_STARTS:
+            count=len({(r['source_family'],r['stable_document_id']) for r in manifest.records()})
+            if count>=args.target_documents: break
+            try:
+                acquire_snapshot_pages(manifest,wiki,start,min(100,args.target_documents-count),max_requests=8)
+            except (ValueError,KeyError,OSError) as exc:
+                failures.append({'family':'wikimedia','identity':start,'status':type(exc).__name__})
     result=summarize(manifest)
     result['acquisition_failures']=failures
     result['source_scope']='public lexical revisions and SEC filing metadata only; not manually adjudicated'
@@ -102,12 +118,14 @@ def main():
     manifest_file=manifest.root/'manifest.jsonl'
     if manifest_file.exists():
         result['manifest_sha256']=hashlib.sha256(manifest_file.read_bytes()).hexdigest()
-    result['sample_wiki_gate']=(result['by_family'].get('wikimedia',{}).get('distinct_documents',0)==len(WIKI_TITLES)
-         and result['by_family'].get('wikimedia',{}).get('parent_linked_events',0)>=100)
+    result['sample_wiki_gate']=sample_gate
+    result['replayed_distinct_documents']=len({m['document_id'] for m in replay['mapping']})
+    result['target_documents']=args.target_documents
+    result['target_documents_gate']=result['replayed_distinct_documents']>=args.target_documents
     result['replay_gate']=result.get('actual_replay') and result.get('first_watermark')==result['planned_mutations']==result.get('retry_watermark')
     (args.evidence/'source-report.json').write_text(json.dumps(result,indent=2,sort_keys=True))
     print(json.dumps(result,indent=2,sort_keys=True))
-    return int(not (result['sample_wiki_gate'] and result['replay_gate']))
+    return int(not (result['sample_wiki_gate'] and result['replay_gate'] and result['target_documents_gate']))
 
 if __name__=='__main__':
     raise SystemExit(main())
