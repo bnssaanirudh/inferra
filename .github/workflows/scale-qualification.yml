@@ -1,0 +1,30 @@
+name: Native lexical scale and mixed-load qualification
+on:
+  push:
+    branches: ["feature/v0.9-scale-qualification"]
+  workflow_dispatch:
+jobs:
+  scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    strategy:
+      fail-fast: false
+      matrix:
+        documents: [10000, 100000]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: python3 -m unittest discover -s tests -p test_scale_qualification.py -v
+      - run: cargo build --release --locked --bin inferra
+      - name: Actual native replay and concurrent request measurements
+        run: |
+          python3 tools/scale_qualification.py --binary target/release/inferra \
+            --documents ${{ matrix.documents }} --workspace "$RUNNER_TEMP/scale-work" \
+            --evidence "$RUNNER_TEMP/scale-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lexical-scale-${{ matrix.documents }}
+          path: ${{ runner.temp }}/scale-evidence
+          if-no-files-found: warn
