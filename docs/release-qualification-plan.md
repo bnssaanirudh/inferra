@@ -1,0 +1,13 @@
+# Inferra remaining release qualification plan (2026-12-21)
+
+This is the execution ledger for the next stacked draft, based on PR #7. No merge, tag, or public deployment is authorized. Existing exact-engine semantics must remain unchanged. Treat all corpus and benchmark results as measured only when a committed CI run produces evidence.
+
+## Work packages and acceptance
+
+- [ ] Q01: Bounded actual Wikimedia/SEC acquisition, manifest integrity, actual replay and idempotent retry. Provide a sample with 10 pages and 12 revisions each; count actual parent-linked changes, not metadata or synthetic events. For SEC use a separately provided contact secret, never publish it. Report network/permissions errors and missing data; do not publish raw source content. Expansion to 1,000 source documents and reviewed change labels is a separate release gate.
+- [ ] Q02: Reproducible BEIR SciFact official test experiment. Pin CPU MiniLM revision and dependencies, validate all corpus, query and qrel IDs, retain SHA-256 hashes, exact cosine, HNSW, lexical BM25 and RRF rankings, relevance and ANN recall, timings and resource information. Fixed parameters; do not tune on test. Use the full official test split. A separate reference lexical ranker is not native Rust BM25; report that distinction.
+- [ ] Q03: Local operational recovery: quiesced four-database backup, integrity manifest, restore to new private workspace; fail closed on tamper, no overwrite, rewrite local sidecar bindings only after verified copy, test historical answer and queue recovery. Do not call this a distributed snapshot or online backup.
+- [ ] Q04: End-to-end scale and concurrency qualification: deterministic, labeled synthetic workload at 10k/100k passages, record workload/hardware, independent correctness checks, latency distribution and explicit gates. Publish measurement evidence and failures, not unsupported release claims.
+- [ ] Q05: Reconcile full branch tests, release status, remaining blockers and user documentation. Real adjudicated change labels, calibrated learned refresh, full native schema integration, OIDC/RBAC and production deployment remain gates until implemented and measured.
+
+Ruling: use existing Python sidecars rather than change Rust semantics for Q01–Q03. Independent qualification experiments are not proof of native incremental generic-schema or dense index updates. Cost if wrong: prototype cannot claim production-grade native performance; report distinct measurements. The environment has no local Rust compiler or direct external data/model network; compiled and network qualification is delegated to GitHub Actions, and failures remain explicit.

@@ -30,3 +30,22 @@ Obtain the raw companyfacts JSON under SEC fair-access requirements. Extraction 
 - SEC access guidelines: https://www.sec.gov/search-filings/edgar-search-assistance/accessing-edgar-data
 
 The fixtures prove adapter behavior, not actual acquisition coverage. Live sample acquisition, 1,000 actual documents, 100 real revision events, manually adjudicated labels, full filing download and generic-schema integration remain unverified.
+
+## Live-source qualification
+
+```bash
+PYTHONPATH=tools python3 -m data.qualify --workspace data/raw/live-qualification \
+  --evidence data/raw/live-evidence --binary target/release/inferra
+```
+
+The default profiles acquire up to 12 revisions per each of ten Wikipedia
+pages with a public project URL as User-Agent contact. Optionally set
+`INFERRA_SEC_CONTACT` in your private environment or GitHub Actions secret
+for five SEC issuers; the address is used only for the SEC User-Agent.
+The report separately counts distinct acquired documents, verified parent
+links, actual content changes, and replay skips and idempotency. It does
+not claim that SEC accessions are revisions. It never uploads raw content,
+response caches or the contact address; outputs are small metadata-only
+evidence. Live failures are explicitly reported and the sample gate requires
+all ten wiki pages, at least 100 acquired parent links, and actual successful
+idempotent replay. This is not the 1,000-document or adjudicated-label gate.
