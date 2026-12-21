@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::sync::{Arc, RwLock};
 
 use rusqlite::{params, Transaction};
@@ -11,11 +11,13 @@ use inferra_core::{
     StructuredKvExtractor, TypedQueryInput, UnresolvedReasonRef,
 };
 use inferra_storage::{
-    committed_watermark_tx, load_all_query_plans_tx, load_document_revision_at_tx,
+    committed_watermark_tx, lexical_corpus_stats_tx, load_all_query_plans_tx,
+    load_document_revision_at_tx,
     load_live_documents_at_tx, load_live_entity_revisions_at_tx, load_persisted_answer_tx,
     load_query_plan_tx, prepare_and_write_revision_tx, processed_watermark_tx,
-    search_persistent_segments_tx, set_committed_watermark_tx, set_processed_watermark_tx,
-    watermark_status_tx, ChangeGroup, FailureHook, MutationReceipt, SegmentCompactionResult,
+    search_persistent_segments_with_stats_tx, set_committed_watermark_tx, set_processed_watermark_tx,
+    watermark_status_tx, ChangeGroup, FailureHook, LexicalCorpusStats, MutationReceipt,
+    SegmentCompactionResult,
     SegmentStats, Storage, StorageError, WatermarkStatus, WriteRevisionOutcome,
 };
 
@@ -144,6 +146,7 @@ pub struct Engine {
     storage: Storage,
     config: EngineConfig,
     lexical_cache: Arc<RwLock<Option<(i64, Bm25Index)>>>,
+    lexical_stats_cache: Arc<RwLock<BTreeMap<i64, LexicalCorpusStats>>>,
     predicate_index: Arc<RwLock<Option<PredicateRefutationIndex>>>,
 }
 
@@ -157,6 +160,7 @@ impl Engine {
             storage,
             config,
             lexical_cache: Arc::new(RwLock::new(None)),
+            lexical_stats_cache: Arc::new(RwLock::new(BTreeMap::new())),
             predicate_index: Arc::new(RwLock::new(None)),
         })
     }
@@ -166,6 +170,7 @@ impl Engine {
             storage,
             config,
             lexical_cache: Arc::new(RwLock::new(None)),
+            lexical_stats_cache: Arc::new(RwLock::new(BTreeMap::new())),
             predicate_index: Arc::new(RwLock::new(None)),
         }
     }
@@ -869,8 +874,27 @@ impl Engine {
 
             match mode {
                 SearchMode::PersistentSegments => {
-                    let (total_live_documents, hits) =
-                        search_persistent_segments_tx(tx, text, top_k, target_w)?;
+                    let cached = self
+                        .lexical_stats_cache
+                        .read()
+                        .ok()
+                        .and_then(|guard| guard.get(&target_w).copied());
+                    let stats = match cached {
+                        Some(stats) => stats,
+                        None => {
+                            let stats = lexical_corpus_stats_tx(tx, target_w)?;
+                            if let Ok(mut guard) = self.lexical_stats_cache.write() {
+                                guard.insert(target_w, stats);
+                                while guard.len() > 8 {
+                                    let _ = guard.pop_first();
+                                }
+                            }
+                            stats
+                        }
+                    };
+                    let (total_live_documents, hits) = search_persistent_segments_with_stats_tx(
+                        tx, text, top_k, target_w, stats,
+                    )?;
                     Ok(SearchResponse {
                         watermark: target_w,
                         total_live_documents,
