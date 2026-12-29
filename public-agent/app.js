@@ -4,6 +4,7 @@ import { isUsableEvidenceState, loadSameOriginReplayArtifact, verifyReplayArtifa
 import { OpenAICompatibleClient } from "./runtime/llm.js";
 import { AgentOrchestrator, loadPeerNetwork } from "./runtime/orchestrator.js";
 import { CredentialStore, redactSecrets } from "./runtime/privacy.js";
+import { isLoopbackHostname } from "./runtime/schema.js";
 import { runFixtureWalkthrough } from "./runtime/walkthrough.js";
 
 const credentialStore = new CredentialStore();
@@ -22,6 +23,47 @@ let evidenceState = {
 let selectedWatermark = 5;
 let selectedEntity = "C";
 let selectedGraphNode = "inferra_guide";
+let guidedStep = 0;
+let isChatRunning = false;
+let activeChatAbort = null;
+const GUIDED_STEPS = [
+  {
+    title: "1. Initial Answer",
+    watermark: 4,
+    entity: "U",
+    caption: "Step 1/6 (W4): Eligible suppliers are [A, B]; D does not match; U is explicitly unresolved (contract_expiry=pending).",
+  },
+  {
+    title: "2. Unseen Insertion",
+    watermark: 5,
+    entity: "C",
+    caption: "Step 2/6 (W5): doc-C@v1 enters the corpus and qualifies. Neither doc-A nor doc-B was modified.",
+  },
+  {
+    title: "3. Citation Blind Spot",
+    watermark: 5,
+    entity: "A",
+    caption: "Step 3/6 (W4→W5): Citation-only monitoring checks only doc-A and doc-B, sees zero changes, and stays stuck on [A, B].",
+  },
+  {
+    title: "4. Stale Detection",
+    watermark: 5,
+    entity: "C",
+    caption: "Step 4/6 (W4→W5): INFERRA's query-aware engine evaluates the typed predicates, detects C, and reports prior_evidence_unchanged=true.",
+  },
+  {
+    title: "5. Span Evidence",
+    watermark: 5,
+    entity: "C",
+    caption: "Step 5/6 (doc-C@v1): Inspect exact UTF-8 byte spans highlighted below, plus canonical result_hash and provenance_hash.",
+  },
+  {
+    title: "6. Interop Boundary",
+    watermark: 7,
+    entity: "A",
+    caption: "Step 6/6 (W7 + MVP 0.2): Provenance-only doc-A@v2 updates provenance_hash without changing membership. Live model execution requires a user-selected BYOK router.",
+  },
+];
 const agentStates = {
   inferra_guide: { state: "idle", calls: 0, tools: ["freshness_agent", "evidence_agent", "website_get_evidence_status", "website_list_snapshots"] },
   freshness_agent: { state: "idle", calls: 0, tools: ["website_get_unseen_insertion", "website_compare_watermarks", "website_get_snapshot"] },
@@ -121,6 +163,11 @@ const els = {
   chatForm: document.getElementById("chat-form"),
   chatInput: document.getElementById("chat-input"),
   chatSend: document.getElementById("chat-send"),
+  chatCancel: document.getElementById("chat-cancel"),
+  guidedSteps: document.getElementById("guided-steps"),
+  guidedCaption: document.getElementById("guided-caption"),
+  guidedPrevBtn: document.getElementById("guided-prev-btn"),
+  guidedNextBtn: document.getElementById("guided-next-btn"),
   traceLog: document.getElementById("trace-log"),
   clearTraceBtn: document.getElementById("clear-trace-btn"),
   consentDialog: document.getElementById("consent-dialog"),
@@ -576,6 +623,31 @@ async function renderTimeline() {
   await renderComparisonTable();
 }
 
+function renderGuidedDemo() {
+  if (!els.guidedSteps || !els.guidedCaption) return;
+  clearNode(els.guidedSteps);
+  GUIDED_STEPS.forEach((step, idx) => {
+    const btn = el(
+      "button",
+      `guided-step-btn ${idx === guidedStep ? "is-active" : ""}`,
+      step.title,
+    );
+    btn.type = "button";
+    btn.setAttribute("aria-pressed", String(idx === guidedStep));
+    btn.addEventListener("click", () => {
+      guidedStep = idx;
+      selectedWatermark = step.watermark;
+      selectedEntity = step.entity;
+      renderGuidedDemo();
+      renderTimeline();
+    });
+    els.guidedSteps.appendChild(btn);
+  });
+  els.guidedCaption.textContent = GUIDED_STEPS[guidedStep].caption;
+  els.guidedPrevBtn.disabled = guidedStep <= 0;
+  els.guidedNextBtn.disabled = guidedStep >= GUIDED_STEPS.length - 1;
+}
+
 function updateRouterBadge() {
   const pub = credentialStore.getPublicSummary();
   if (!pub.configured) {
@@ -725,30 +797,81 @@ document.querySelectorAll(".preset-row .chip").forEach((btn) => {
   });
 });
 
+els.guidedPrevBtn.addEventListener("click", () => {
+  if (guidedStep > 0) {
+    guidedStep -= 1;
+    selectedWatermark = GUIDED_STEPS[guidedStep].watermark;
+    selectedEntity = GUIDED_STEPS[guidedStep].entity;
+    renderGuidedDemo();
+    renderTimeline();
+  }
+});
+
+els.guidedNextBtn.addEventListener("click", () => {
+  if (guidedStep < GUIDED_STEPS.length - 1) {
+    guidedStep += 1;
+    selectedWatermark = GUIDED_STEPS[guidedStep].watermark;
+    selectedEntity = GUIDED_STEPS[guidedStep].entity;
+    renderGuidedDemo();
+    renderTimeline();
+  }
+});
+
+els.chatCancel.addEventListener("click", () => {
+  if (activeChatAbort) {
+    activeChatAbort.abort(new Error("Cancelled by user."));
+  }
+});
+
 els.chatForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();
+  if (isChatRunning) return;
   const prompt = els.chatInput.value.trim();
   if (!prompt) return;
   if (!orchestrator) {
     appendMessage("error", "Orchestrator is not initialized.");
     return;
   }
-  if (!credentialStore.hasRouter()) {
+  const routerCfg = credentialStore.getRouterConfig();
+  if (!routerCfg) {
     appendMessage("error", "Configure a BYOK router, model, and session-only key in Section 2a first, or use the separate No-Key Fixture Walkthrough in Section 2b.");
     return;
   }
+  const modeLabel = isLoopbackHostname(new URL(routerCfg.routerOrigin).hostname)
+    ? "loopback_router"
+    : "external_byok_model";
+  const runOrchestrator = new AgentOrchestrator({
+    manifest,
+    network,
+    networkName: "inferra_freshness",
+    siteActions,
+    modelClient,
+    credentialStore,
+    links,
+    executionMode: modeLabel,
+  });
+
+  isChatRunning = true;
+  activeChatAbort = new AbortController();
   appendMessage("user", prompt);
   els.chatInput.value = "";
   els.chatSend.disabled = true;
+  els.chatCancel.hidden = false;
   try {
-    const result = await orchestrator.run(prompt, { onTrace: appendTrace });
+    const result = await runOrchestrator.run(prompt, {
+      onTrace: appendTrace,
+      signal: activeChatAbort.signal,
+    });
     if (result.ok) {
       appendMessage("agent", result.answer || "(Model returned empty text.)");
     } else {
       appendMessage("error", `Run failed: ${result.error}`);
     }
   } finally {
+    isChatRunning = false;
+    activeChatAbort = null;
     els.chatSend.disabled = false;
+    els.chatCancel.hidden = true;
   }
 });
 
@@ -764,6 +887,7 @@ document.querySelectorAll("[data-node]").forEach((btn) => {
   });
 });
 
+renderGuidedDemo();
 renderAgentGraph();
 
 els.peerForm.addEventListener("submit", async (ev) => {

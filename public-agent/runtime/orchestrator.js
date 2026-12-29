@@ -489,60 +489,69 @@ export class AgentOrchestrator {
         agentName,
       });
 
+      if (!response || typeof response !== "object") {
+        throw new Error("Model client returned a malformed non-object response.");
+      }
+      const rawToolCalls = Array.isArray(response.toolCalls) ? response.toolCalls : [];
+
       emit("model.completed", {
         agent: agentName,
         step: step + 1,
-        model: response.model || "unknown",
-        router_origin: response.routerOrigin || "injected",
-        tool_calls_requested: response.toolCalls.length,
+        model: typeof response.model === "string" ? response.model : "unknown",
+        router_origin: typeof response.routerOrigin === "string" ? response.routerOrigin : "injected",
+        tool_calls_requested: rawToolCalls.length,
       });
 
-      if (!response.toolCalls || response.toolCalls.length === 0) {
+      if (rawToolCalls.length === 0) {
         emit("agent.completed", { agent: agentName, depth, steps: step + 1 });
-        return { text: response.content || "", slyData: localSlyData };
+        return { text: typeof response.content === "string" ? response.content : "", slyData: localSlyData };
       }
 
       messages.push({
         role: "assistant",
-        content: response.content || "",
-        tool_calls: response.toolCalls.map((tc) => ({
-          id: tc.id,
+        content: typeof response.content === "string" ? response.content : "",
+        tool_calls: rawToolCalls.map((tc, idx) => ({
+          id: typeof tc?.id === "string" && tc.id ? tc.id : `call_${step + 1}_${idx + 1}`,
           type: "function",
           function: {
-            name: tc.name,
-            arguments: tc.rawArguments || JSON.stringify(tc.arguments || {}),
+            name: typeof tc?.name === "string" ? tc.name : "",
+            arguments: typeof tc?.rawArguments === "string" ? tc.rawArguments : JSON.stringify(tc?.arguments || {}),
           },
         })),
       });
 
-      for (const tc of response.toolCalls) {
+      for (let tcIdx = 0; tcIdx < rawToolCalls.length; tcIdx += 1) {
+        const tc = rawToolCalls[tcIdx];
+        const callId = typeof tc?.id === "string" && tc.id ? tc.id : `call_${step + 1}_${tcIdx + 1}`;
+        const callName = typeof tc?.name === "string" ? tc.name.trim() : "";
         if (budget.toolCalls >= this.#limits.maxToolCalls) {
           emit("budget.exceeded", { kind: "max_tool_calls", agent: agentName });
           throw new Error(`Maximum tool calls (${this.#limits.maxToolCalls}) exceeded.`);
         }
         budget.toolCalls += 1;
 
-        if (!allowedRefs.includes(tc.name)) {
+        if (!callName || !allowedRefs.includes(callName)) {
           const refusal = {
             ok: false,
             error: "TOOL_NOT_ALLOWED",
-            message: `Tool '${tc.name}' is not callable by agent '${agentName}'.`,
+            message: `Tool '${callName || "<empty>"}' is not callable by agent '${agentName}'.`,
           };
-          emit("tool.failed", { agent: agentName, tool: tc.name, error: refusal.error });
-          messages.push({ role: "tool", tool_call_id: tc.id, content: JSON.stringify(refusal) });
+          emit("tool.failed", { agent: agentName, tool: callName || "<empty>", error: refusal.error });
+          messages.push({ role: "tool", tool_call_id: callId, content: JSON.stringify(refusal) });
           continue;
         }
 
         let toolResult;
-        if (this.#validated.agents.has(tc.name)) {
-          const req = tc.arguments?.request;
-          if (typeof req !== "string" || !req.trim() || Object.keys(tc.arguments || {}).some((k) => k !== "request")) {
+        if (this.#validated.agents.has(callName)) {
+          const args = tc?.arguments && typeof tc.arguments === "object" && !Array.isArray(tc.arguments) ? tc.arguments : {};
+          const req = args.request;
+          if (typeof req !== "string" || !req.trim() || Object.keys(args).some((k) => k !== "request")) {
             toolResult = {
               ok: false,
               error: "INVALID_ARGUMENTS",
               message: "Delegation requires { request: non-empty string } with no extra properties.",
             };
-            emit("tool.failed", { agent: agentName, tool: tc.name, error: toolResult.error });
+            emit("tool.failed", { agent: agentName, tool: callName, error: toolResult.error });
           } else {
             const toDownRule =
               spec?.allow?.to_downstream?.sly_data !== undefined
@@ -552,13 +561,13 @@ export class AgentOrchestrator {
 
             emit("agent.delegated", {
               from: agentName,
-              to: tc.name,
+              to: callName,
               depth: depth + 1,
               forwarded_sly_keys: Object.keys(childSlyIn),
             });
 
             const childOut = await this.#invokeAgent({
-              agentName: tc.name,
+              agentName: callName,
               requestText: req.trim(),
               depth: depth + 1,
               activeStack: nextStack,
@@ -568,24 +577,24 @@ export class AgentOrchestrator {
               emit,
             });
 
-            const childSpec = this.#validated.agents.get(tc.name);
+            const childSpec = this.#validated.agents.get(callName);
             const childUpRule = childSpec?.allow?.to_upstream?.sly_data ?? false;
             const parentFromRule = spec?.allow?.from_downstream?.sly_data ?? false;
             const returned = filterSlyData(filterSlyData(childOut.slyData, childUpRule), parentFromRule);
             Object.assign(localSlyData, returned);
 
-            toolResult = { ok: true, agent: tc.name, response: childOut.text };
+            toolResult = { ok: true, agent: callName, response: childOut.text };
           }
         } else {
-          emit("tool.called", { agent: agentName, tool: tc.name, args: tc.arguments });
-          if (tc.arguments?.__parse_error) {
+          emit("tool.called", { agent: agentName, tool: callName, args: tc?.arguments });
+          if (tc?.arguments?.__parse_error) {
             toolResult = { ok: false, error: "INVALID_JSON_ARGUMENTS", message: "Tool arguments were not valid JSON." };
           } else {
-            toolResult = await this.#siteActions.invoke(tc.name, tc.arguments);
+            toolResult = await this.#siteActions.invoke(callName, tc?.arguments);
           }
           emit(toolResult.ok ? "tool.completed" : "tool.failed", {
             agent: agentName,
-            tool: tc.name,
+            tool: callName,
             ok: toolResult.ok,
             error: toolResult.ok ? undefined : toolResult.error,
           });
@@ -593,7 +602,7 @@ export class AgentOrchestrator {
 
         messages.push({
           role: "tool",
-          tool_call_id: tc.id,
+          tool_call_id: callId,
           content: JSON.stringify(toolResult),
         });
       }

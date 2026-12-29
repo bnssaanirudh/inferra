@@ -8,7 +8,7 @@
  */
 
 import assert from "node:assert/strict";
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -260,18 +260,20 @@ function startMockLoopbackRouter() {
 function findPython() {
   const candidates = [
     process.env.PYTHON,
-    "C:\\Python313\\python.exe",
-    "python",
+    ...(process.platform === "win32" ? ["C:\\Python313\\python.exe"] : []),
     "python3",
+    "python",
   ].filter(Boolean);
   for (const p of candidates) {
-    if (path.isAbsolute(p)) {
-      if (fs.existsSync(p) && fs.statSync(p).isFile()) return p;
-    } else {
-      return p;
+    try {
+      if (path.isAbsolute(p) && (!fs.existsSync(p) || !fs.statSync(p).isFile())) continue;
+      const probe = spawnSync(p, ["--version"], { stdio: "ignore", timeout: 5000 });
+      if (probe.status === 0) return p;
+    } catch {
+      // try next candidate
     }
   }
-  return "python";
+  throw new Error("Could not locate a working Python 3 executable.");
 }
 
 function startDevServer(port, replayPath = null) {

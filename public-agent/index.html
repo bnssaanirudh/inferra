@@ -35,6 +35,18 @@
   </header>
 
   <main id="main-content" class="container layout">
+    <section class="card guided-card" aria-labelledby="guided-heading">
+      <div class="card-header">
+        <h2 id="guided-heading">Guided 90-Second Judge Walkthrough</h2>
+        <div class="inline-actions">
+          <button type="button" id="guided-prev-btn" class="btn btn-secondary">Back</button>
+          <button type="button" id="guided-next-btn" class="btn btn-primary">Next Step</button>
+        </div>
+      </div>
+      <div id="guided-steps" class="guided-steps" role="group" aria-label="Guided demonstration steps"></div>
+      <p id="guided-caption" class="guided-caption" aria-live="polite"></p>
+    </section>
+
     <section class="card" aria-labelledby="evidence-heading">
       <div class="card-header">
         <h2 id="evidence-heading">1. Replay Artifact Trust &amp; Integrity</h2>
@@ -158,8 +170,11 @@
         <div id="chat-messages" class="chat-log" role="log" aria-live="polite"></div>
         <form id="chat-form" class="chat-form">
           <label class="sr-only" for="chat-input">Ask the INFERRA agent network</label>
-          <textarea id="chat-input" data-agent-check="input" rows="2" placeholder="Ask inferra_guide (requires verified evidence + configured BYOK router)…"></textarea>
-          <button type="submit" id="chat-send" data-agent-check="send" class="btn btn-primary">Send</button>
+          <textarea id="chat-input" data-agent-check="input" rows="2" placeholder="Ask inferra_guide (requires loaded replay artifact + configured BYOK router)…"></textarea>
+          <div class="chat-btn-col">
+            <button type="submit" id="chat-send" data-agent-check="send" class="btn btn-primary">Send</button>
+            <button type="button" id="chat-cancel" class="btn btn-secondary" hidden>Cancel</button>
+          </div>
         </form>
       </div>
 

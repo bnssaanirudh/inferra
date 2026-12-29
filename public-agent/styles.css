@@ -709,6 +709,55 @@ dialog::backdrop {
   font-weight: 600;
 }
 
+.chat-btn-col {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.guided-card {
+  border-color: #b7d1d8;
+  background: #f8fbfc;
+}
+
+.guided-steps {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.guided-step-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  font-weight: 600;
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  border: 1px solid var(--border);
+  background: #ffffff;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.guided-step-btn.is-active {
+  border-color: var(--primary);
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.guided-caption {
+  margin: 0;
+  font-size: 0.88rem;
+  color: var(--text);
+}
+
+@media (max-width: 900px) {
+  .guided-steps {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 600px) {
   .graph-children {
     grid-template-columns: 1fr;

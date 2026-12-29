@@ -1,0 +1,55 @@
+name: INFERRA static Pages deploy (manual only)
+# Requires explicit authorization before enabling GitHub Pages or running workflow_dispatch.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_publish:
+        description: 'Type "PUBLISH" to authorize building and deploying the static demo'
+        required: true
+        type: string
+      expected_artifact_sha256:
+        description: "Full 64-hex SHA-256 of extracted verified-replay.json (optional until pinned)"
+        required: false
+        type: string
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+concurrency:
+  group: "pages"
+  cancel-in-progress: false
+jobs:
+  build:
+    if: ${{ inputs.confirm_publish == 'PUBLISH' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build static package
+        run: |
+          python public-agent/build_release.py --out dist/public-agent
+      - name: Validate static package checks
+        run: |
+          node --test public-agent/tests/manifest_and_network.test.mjs \
+                      public-agent/tests/evidence_and_actions.test.mjs \
+                      public-agent/tests/orchestrator_and_privacy.test.mjs \
+                      public-agent/tests/adversarial_reliability.test.mjs
+          python -m unittest discover -s public-agent/tests -p "test_*.py" -v
+          node public-agent/tests/check_mvp02_conformance.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/public-agent
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

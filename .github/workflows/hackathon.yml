@@ -39,7 +39,7 @@ jobs:
           node --check public-agent/app.js
           node --check public-agent/site-actions.js
           python -m py_compile public-agent/dev_server.py
-          node --test public-agent/tests/manifest_and_network.test.mjs public-agent/tests/evidence_and_actions.test.mjs public-agent/tests/orchestrator_and_privacy.test.mjs
+          node --test public-agent/tests/manifest_and_network.test.mjs public-agent/tests/evidence_and_actions.test.mjs public-agent/tests/orchestrator_and_privacy.test.mjs public-agent/tests/adversarial_reliability.test.mjs
           python -m unittest discover -s public-agent/tests -p "test_*.py" -v
           node public-agent/tests/check_mvp02_conformance.mjs
           node public-agent/tests/external_consumer_interop.mjs
