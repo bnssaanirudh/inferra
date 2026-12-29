@@ -1,0 +1,27 @@
+# Linux host networking is required for the deliberately loopback-only service.
+x-local: &local
+  image: inferra-local:dev
+  build:
+    context: .
+    dockerfile: Dockerfile.local
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  tmpfs: ["/tmp"]
+  volumes: ["workspace:/workspace"]
+services:
+  init:
+    <<: *local
+    profiles: ["init"]
+    network_mode: none
+    command: ["service.container_init","--root","/workspace/demo","--fixture","/app/fixtures/manual_mutations.jsonl"]
+  dashboard:
+    <<: *local
+    network_mode: host
+    command: ["service.server","--config","/workspace/demo/tenant/config.json","--port","${INFERRA_PORT:-8081}"]
+  worker:
+    <<: *local
+    network_mode: none
+    command: ["service.worker","--config","/workspace/demo/tenant/config.json","--interval","5"]
+volumes:
+  workspace:

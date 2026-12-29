@@ -1,0 +1,12 @@
+# INFERRA — 2-Minute Demo Storyboard (Synthetic Scenario)
+
+Target duration: **~120 seconds**, entrant-narrated. Visible banner stays on screen: **`SYNTHETIC FIXTURE ONLY`**.
+
+| Time | Screen Action | Narration Key Points |
+|---|---|---|
+| `0:00–0:15` | Show header, **SYNTHETIC FIXTURE ONLY** badge, `MVP Profile 0.2` badge, and Section 1 artifact status badge. | State the problem: ordinary citation monitoring checks whether previously cited documents changed, and misses newly qualifying records when old citations stay identical. Emphasize this is a checked-in synthetic replay, not live procurement data. |
+| `0:15–0:30` | Point to Section 1 (`artifact_sha256` / `DIGEST-VERIFIED` or `STRUCTURAL ONLY` if unpinned) and Section 6 trust boundary. | Explain exact verification: raw artifact bytes are SHA-256 checked, internal hashes alone are not proof of CI origin, and missing Web Crypto or tampered artifacts fail closed. |
+| `0:30–0:55` | Timeline at **W5** — highlight **Core Demo · W4 → W5** card and **Transition W4 → W5** card. | At W4, suppliers A and B qualify; U is unresolved. At W5, supplier C enters qualifying state **without changing doc-A or doc-B**. Citation-only monitoring stays stuck on `[A, B]`. INFERRA's exact typed engine detects `[A, B, C]` with `prior_evidence_unchanged: true`. |
+| `0:55–1:15` | Slide **W6 → W7 → W8 → W9 → W10**; click entity **U** and **C** to show `<mark>` byte-span highlighting. | Walk the lifecycle: W6 irrelevant memo (no change), W7 provenance-only Doc A v2 (`result_hash_changed=false`, `provenance_hash_changed=true`), W8 C disqualified, W9 C tombstoned, W10 C restored. Click `U` to show explicit `unknown` (`explicit_unknown`) never silently guessed as eligible. |
+| `1:15–1:45` | Show **2a. Live BYOK Multi-Agent Mode** (session-only memory key) and run a real query in **4. Multi-Agent Orchestration Chat** while **5. Observable Execution Trace** populates. | Point out genuine browser execution: `inferra_guide` delegates to `freshness_agent` and `evidence_agent`, calling only the 6 read-only schema-validated `website_*` actions. Note zero `localStorage`/`cookie` persistence and closed peer policy (`allowed_peers: []`). *(Do not show a mock run labeled as live inference.)* |
+| `1:45–2:00` | Briefly expand **Peer Network Loader**, submit an unlisted origin to show fail-closed denial, and finish on `agent-manifest.json` link. | Summarize: portable MVP Profile 0.2 manifest + data-only network, honest synthetic scope, deny-by-default privacy, and exact reproducible evidence. |

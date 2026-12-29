@@ -168,6 +168,14 @@ fn persistent_segments_match_direct_scan_across_edits_tombstones_history_and_com
             idempotency_key: "seg-3".into(),
         })
         .unwrap();
+    // Warm corpus statistics before the next mutation; an older snapshot must
+    // remain correct after the new version becomes visible.
+    let warm = engine
+        .search_with_mode("supplier", 10, None, SearchMode::PersistentSegments)
+        .unwrap();
+    assert_eq!(warm.watermark, 3);
+    assert_eq!(warm.total_live_documents, 3);
+
     // W=4: tombstone d1
     engine
         .apply_mutation(DocumentMutationInput {
@@ -182,6 +190,14 @@ fn persistent_segments_match_direct_scan_across_edits_tombstones_history_and_com
             idempotency_key: "seg-4".into(),
         })
         .unwrap();
+    // Warm corpus statistics before the next mutation; an older snapshot must
+    // remain correct after the new version becomes visible.
+    let warm = engine
+        .search_with_mode("supplier", 10, None, SearchMode::PersistentSegments)
+        .unwrap();
+    assert_eq!(warm.watermark, 4);
+    assert_eq!(warm.total_live_documents, 2);
+
     // W=5: restore d1 with new text
     engine
         .apply_mutation(DocumentMutationInput {

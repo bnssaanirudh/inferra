@@ -1,0 +1,31 @@
+name: Actual revision lexical change risk evaluation
+on:
+  push:
+    branches: ["feature/v0.9-risk-evaluation"]
+  workflow_dispatch:
+jobs:
+  evaluation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: python3 -m unittest discover -s tests -p test_risk_benchmark.py -v
+      - run: cargo build --release --locked --bin inferra
+      - name: Reacquire and verify live revision histories
+        run: |
+          PYTHONPATH=tools python3 -m data.qualify --workspace "$RUNNER_TEMP/risk-source" \
+            --evidence "$RUNNER_TEMP/risk-source-evidence" --binary target/release/inferra
+      - name: Frozen train-dev-test by Wikipedia page identity
+        run: |
+          PYTHONPATH=tools python3 -m watch.risk_benchmark --manifest-root "$RUNNER_TEMP/risk-source/sources" \
+            --evidence "$RUNNER_TEMP/risk-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: actual-revision-risk-evidence
+          path: |
+            ${{ runner.temp }}/risk-source-evidence
+            ${{ runner.temp }}/risk-evidence
+          if-no-files-found: warn

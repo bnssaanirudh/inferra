@@ -308,6 +308,8 @@ def evaluate_query_sql_oracle(
         "watermark": watermark,
         "as_of": as_of,
         "projection": projection,
+        "all_confirmed_entities": confirmed,
+        "all_unresolved_entities": unresolved,
         "confirmed_entities": confirmed if projection == "entities" else None,
         "unresolved_entities": unresolved if projection == "entities" else None,
         "confirmed_count": len(confirmed),

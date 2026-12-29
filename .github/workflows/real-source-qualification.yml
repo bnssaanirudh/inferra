@@ -1,0 +1,33 @@
+name: Live source qualification
+on:
+  push:
+    branches: ["feature/v0.7-real-qualification"]
+  workflow_dispatch:
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python3 -m unittest discover -s tests -p test_source_qualification.py -v
+      - run: python3 -m unittest discover -s tests -p test_data_adapters.py -v
+      - run: python3 -m unittest discover -s tests -p test_real_replay.py -v
+  sample:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --bin inferra
+      - name: Fetch bounded public sample and replay twice
+        env:
+          INFERRA_SEC_CONTACT: ${{ secrets.INFERRA_SEC_CONTACT }}
+        run: |
+          PYTHONPATH=tools python3 -m data.qualify --workspace "$RUNNER_TEMP/live-source" \
+            --evidence "$RUNNER_TEMP/source-evidence" --binary target/release/inferra
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: live-source-metadata-evidence
+          path: ${{ runner.temp }}/source-evidence
+          if-no-files-found: warn

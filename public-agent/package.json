@@ -1,0 +1,7 @@
+{
+  "name": "inferra-public-agent",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Isolated static browser package for INFERRA Freshness & Answer Integrity Agent (MVP Profile 0.2). Zero runtime dependencies."
+}

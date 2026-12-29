@@ -7,3 +7,12 @@ __pycache__/
 *.pyc
 .pytest_cache/
 tmp/
+
+# Real-source acquisition outputs (manifest/data stay local)
+/data/raw/
+
+# Local service private workspace and credentials
+/local-workspace/
+
+# Reproducible static release build outputs
+/dist/

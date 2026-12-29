@@ -1,0 +1,22 @@
+name: Thousand saved typed watches qualification
+on:
+  push:
+    branches: ["feature/v0.9-watch-scale"]
+  workflow_dispatch:
+jobs:
+  watch-scale:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: python3 -m unittest discover -s tests -p test_watch_scale.py -v
+      - run: cargo build --release --locked --bin inferra
+      - run: PYTHONPATH=tools python3 -m watch.scale_qualification --watches 1000 --binary "$PWD/target/release/inferra" --workspace "$RUNNER_TEMP/watch-work" --evidence "$RUNNER_TEMP/watch-evidence"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: watch-scale-evidence
+          path: ${{ runner.temp }}/watch-evidence
+          if-no-files-found: warn

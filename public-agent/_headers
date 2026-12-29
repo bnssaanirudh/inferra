@@ -1,0 +1,32 @@
+# Static hosting headers reference for public-agent/
+# Apply equivalent headers on your chosen HTTPS static host when authorized to deploy.
+
+/agent-manifest.json
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, OPTIONS
+  Access-Control-Allow-Headers: Content-Type
+  Content-Type: application/json; charset=utf-8
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+
+/*.network.json
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, OPTIONS
+  Access-Control-Allow-Headers: Content-Type
+  Content-Type: application/json; charset=utf-8
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+
+/links.json
+  Access-Control-Allow-Origin: *
+  Access-Control-Allow-Methods: GET, OPTIONS
+  Access-Control-Allow-Headers: Content-Type
+  Content-Type: application/json; charset=utf-8
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+
+/*
+  X-Content-Type-Options: nosniff
+  Referrer-Policy: no-referrer
+  Permissions-Policy: camera=(), microphone=(), geolocation=(), payment=()
+  Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'

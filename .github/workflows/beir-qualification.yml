@@ -1,0 +1,48 @@
+name: SciFact held-out retrieval qualification
+on:
+  push:
+    branches: ["feature/v0.7-neural-benchmark"]
+  workflow_dispatch:
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install numpy==1.26.4
+      - run: python -m unittest discover -s tests -p test_beir_benchmark.py -v
+      - run: python -m unittest discover -s tests -p test_retrieval_metrics.py -v
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      HF_HUB_DISABLE_XET: "1"
+      OPENBLAS_NUM_THREADS: "2"
+      OMP_NUM_THREADS: "2"
+      MKL_NUM_THREADS: "2"
+      PYTHONPATH: tools
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release --locked --bin inferra
+      - run: python -m pip install torch==2.7.1 --index-url https://download.pytorch.org/whl/cpu
+      - run: python -m pip install -r tools/retrieval/requirements-benchmark.txt
+      - name: Download official BEIR SciFact archive
+        run: curl --fail --location --retry 1 --max-time 180 https://public.ukp.informatik.tu-darmstadt.de/thakur/BEIR/datasets/scifact.zip -o "$RUNNER_TEMP/scifact.zip"
+      - name: Execute full held-out benchmark
+        run: |
+          python -m retrieval.beir_bench --archive "$RUNNER_TEMP/scifact.zip" \
+            --workspace "$RUNNER_TEMP/beir-work" --evidence "$RUNNER_TEMP/beir-evidence" \
+            --binary target/release/inferra
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scifact-held-out-rankings-and-metrics
+          path: ${{ runner.temp }}/beir-evidence
+          if-no-files-found: warn

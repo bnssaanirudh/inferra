@@ -1,0 +1,244 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https: http://127.0.0.1:* http://localhost:*; object-src 'none'; base-uri 'none'; form-action 'none';">
+  <title>INFERRA — Freshness &amp; Answer Integrity Agent (Synthetic Demo)</title>
+  <link rel="agent-manifest" href="./agent-manifest.json">
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a href="#main-content" class="skip-link">Skip to main content</a>
+  <header class="site-header">
+    <div class="container header-inner">
+      <div>
+        <div class="badge-row">
+          <span class="badge badge-synth">SYNTHETIC FIXTURE ONLY</span>
+          <span class="badge badge-profile">MVP Profile 0.2</span>
+          <span id="evidence-badge" class="badge badge-warn">Evidence: checking…</span>
+        </div>
+        <h1>INFERRA — Freshness &amp; Answer Integrity Agent</h1>
+        <p class="subtitle">
+          Demonstrating why citation-only monitoring misses newly qualifying entities (W4 → W5) using verified, read-only replay evidence.
+          Not a live procurement feed or real supplier decision.
+        </p>
+      </div>
+      <nav class="header-links" aria-label="Public agent artifacts">
+        <a href="./agent-manifest.json">agent-manifest.json</a>
+        <a href="./inferra_freshness.network.json">network.json</a>
+        <a href="./links.json">links.json</a>
+        <a href="./NOTICE.md">NOTICE</a>
+      </nav>
+    </div>
+  </header>
+
+  <main id="main-content" class="container layout">
+    <section class="card guided-card" aria-labelledby="guided-heading">
+      <div class="card-header">
+        <h2 id="guided-heading">Guided 90-Second Judge Walkthrough</h2>
+        <div class="inline-actions">
+          <button type="button" id="guided-prev-btn" class="btn btn-secondary">Back</button>
+          <button type="button" id="guided-next-btn" class="btn btn-primary">Next Step</button>
+        </div>
+      </div>
+      <div id="guided-steps" class="guided-steps" role="group" aria-label="Guided demonstration steps"></div>
+      <p id="guided-caption" class="guided-caption" aria-live="polite"></p>
+    </section>
+
+    <section class="card" aria-labelledby="evidence-heading">
+      <div class="card-header">
+        <h2 id="evidence-heading">1. Replay Artifact Trust &amp; Integrity</h2>
+        <div class="inline-actions">
+          <button type="button" id="reload-evidence-btn" class="btn btn-secondary">Reload ./data/verified-replay.json</button>
+          <label class="btn btn-secondary file-label">
+            Check local JSON
+            <input type="file" id="artifact-file-input" accept="application/json,.json" hidden>
+          </label>
+        </div>
+      </div>
+      <div id="evidence-status" class="status-panel" role="status" aria-live="polite"></div>
+    </section>
+
+    <section class="grid-two">
+      <div class="card" aria-labelledby="model-heading">
+        <div class="card-header">
+          <h2 id="model-heading">2a. Live BYOK Multi-Agent Mode</h2>
+          <span id="router-badge" class="badge badge-muted">Unconfigured</span>
+        </div>
+        <p class="hint">
+          The default OpenRouter free-model route needs your own key and is subject to availability and rate limits. You can select another CORS-enabled OpenAI-compatible router and model. Credentials stay <strong>in memory only</strong> for this tab (never saved to localStorage, sessionStorage, cookies, URLs, traces, or peers).
+        </p>
+        <form id="router-form" class="form-grid" novalidate>
+          <label>
+            Router Base URL (HTTPS or loopback HTTP)
+            <input type="url" id="router-url" value="https://openrouter.ai/api/v1" placeholder="https://openrouter.ai/api/v1" autocomplete="off" spellcheck="false">
+          </label>
+          <label>
+            Model Name
+            <input type="text" id="router-model" value="openrouter/free" placeholder="e.g. openrouter/free" autocomplete="off" spellcheck="false">
+          </label>
+          <label>
+            API Key (session-only, memory-only)
+            <input type="password" id="router-key" data-agent-check="key" placeholder="Enter session-only key" autocomplete="off">
+          </label>
+          <div class="button-row">
+            <button type="submit" id="router-save-btn" data-agent-check="key-save" class="btn btn-primary">Apply in Memory</button>
+            <button type="button" id="router-clear-btn" class="btn btn-secondary">Clear Key</button>
+          </div>
+        </form>
+        <p id="router-status" class="hint status-line" role="status" aria-live="polite"></p>
+      </div>
+
+      <div class="card" aria-labelledby="walkthrough-heading">
+        <div class="card-header">
+          <h2 id="walkthrough-heading">2b. No-Key Deterministic Fixture Walkthrough</h2>
+          <span class="badge badge-muted">Not an LLM run</span>
+        </div>
+        <p class="hint">
+          Runs read-only site actions directly against the verified replay artifact with no API key.
+          <strong>Separate from model mode</strong> — does not claim multi-agent LLM runtime conformance.
+        </p>
+        <div class="button-row">
+          <button type="button" id="run-walkthrough-btn" class="btn btn-secondary">Run Fixture Walkthrough</button>
+        </div>
+        <div id="walkthrough-output" class="walkthrough-box" aria-live="polite">
+          Run the walkthrough after loading a verified replay artifact to inspect W4→W5 and W7→W8 directly.
+        </div>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="timeline-heading">
+      <div class="card-header">
+        <h2 id="timeline-heading">3. Scenario Timeline (W4 → W10) &amp; Freshness Comparison</h2>
+        <div class="inline-actions" aria-label="Entity spotlight selector">
+          <span class="hint-inline">Inspect entity:</span>
+          <div id="entity-controls" class="entity-bar" role="group" aria-label="Fixture entity selector"></div>
+        </div>
+      </div>
+      <div class="slider-row">
+        <button type="button" id="wm-prev-btn" class="btn btn-secondary" aria-label="Previous watermark">Prev</button>
+        <label class="slider-label" for="wm-slider">
+          <span class="sr-only">Watermark slider (W4 to W10)</span>
+          <input type="range" id="wm-slider" min="4" max="10" step="1" value="5" aria-valuemin="4" aria-valuemax="10" aria-valuenow="5">
+        </label>
+        <button type="button" id="wm-next-btn" class="btn btn-secondary" aria-label="Next watermark">Next</button>
+        <span id="wm-current-label" class="badge badge-profile" aria-live="polite">W5</span>
+      </div>
+      <div id="timeline-controls" class="timeline-bar" role="group" aria-label="Watermark snapshots"></div>
+      <div id="entity-summary-row" class="pill-summary-row" aria-label="Entity membership summary"></div>
+      <div id="snapshot-detail" class="snapshot-grid"></div>
+      <div id="entity-detail" class="entity-panel" aria-live="polite"></div>
+
+      <div class="comparison-wrap">
+        <div class="card-header comparison-header">
+          <h3>Citation-Only Monitoring vs. INFERRA Query-Aware Engine</h3>
+          <span class="badge badge-synth">Measured replay data · Illustrative agent impact</span>
+        </div>
+        <p class="hint">
+          Select any scenario row to inspect that watermark. The right-most column is an illustrative explanation of why each exact state transition matters for autonomous AI agents.
+        </p>
+        <div class="table-scroll">
+          <table class="comparison-table">
+            <thead>
+              <tr>
+                <th scope="col">Transition</th>
+                <th scope="col">Scenario</th>
+                <th scope="col">Citation-Only Baseline</th>
+                <th scope="col">INFERRA Native Replay</th>
+                <th scope="col">Why It Matters for Autonomous Agents</th>
+              </tr>
+            </thead>
+            <tbody id="comparison-tbody"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section class="grid-two">
+      <div class="card" aria-labelledby="chat-heading">
+        <div class="card-header">
+          <h2 id="chat-heading">4. Multi-Agent Orchestration Chat</h2>
+          <span class="badge badge-muted">front: inferra_guide</span>
+        </div>
+        <div class="preset-row" aria-label="Example prompts">
+          <button type="button" class="chip" data-prompt="What changed between W4 and W5 and why would citation-only monitoring miss entity C?">W4 vs W5 drift</button>
+          <button type="button" class="chip" data-prompt="Show exact document versions and character spans for entity C at W5.">Entity C spans</button>
+          <button type="button" class="chip" data-prompt="Why is entity U unresolved at W4 and W5?">Unresolved U</button>
+        </div>
+        <div id="chat-messages" class="chat-log" role="log" aria-live="polite"></div>
+        <form id="chat-form" class="chat-form">
+          <label class="sr-only" for="chat-input">Ask the INFERRA agent network</label>
+          <textarea id="chat-input" data-agent-check="input" rows="2" placeholder="Ask inferra_guide (requires loaded replay artifact + configured BYOK router)…"></textarea>
+          <div class="chat-btn-col">
+            <button type="submit" id="chat-send" data-agent-check="send" class="btn btn-primary">Send</button>
+            <button type="button" id="chat-cancel" class="btn btn-secondary" hidden>Cancel</button>
+          </div>
+        </form>
+      </div>
+
+      <div class="card" aria-labelledby="trace-heading">
+        <div class="card-header">
+          <h2 id="trace-heading">5. Observable Execution Trace &amp; Graph</h2>
+          <button type="button" id="clear-trace-btn" class="btn btn-secondary">Clear Trace</button>
+        </div>
+        <div class="agent-graph" aria-label="Interactive published agent graph">
+          <button type="button" class="graph-node node-front state-idle" data-node="inferra_guide" aria-pressed="true">
+            <span class="node-top"><strong>inferra_guide</strong><span class="node-state-pill" data-state-label="inferra_guide">idle</span></span>
+            <span>Front agent · status, list_snapshots</span>
+          </button>
+          <div class="graph-arrows" aria-hidden="true">↳ delegates to</div>
+          <div class="graph-children">
+            <button type="button" class="graph-node state-idle" data-node="freshness_agent" aria-pressed="false">
+              <span class="node-top"><strong>freshness_agent</strong><span class="node-state-pill" data-state-label="freshness_agent">idle</span></span>
+              <span>unseen_insertion, compare, snapshot</span>
+            </button>
+            <button type="button" class="graph-node state-idle" data-node="evidence_agent" aria-pressed="false">
+              <span class="node-top"><strong>evidence_agent</strong><span class="node-state-pill" data-state-label="evidence_agent">idle</span></span>
+              <span>status, snapshot, entity_evidence</span>
+            </button>
+          </div>
+          <div id="graph-node-inspector" class="graph-inspector" aria-live="polite"></div>
+        </div>
+        <ol id="trace-log" class="trace-list" aria-live="polite"></ol>
+      </div>
+    </section>
+
+    <section class="card" aria-labelledby="policy-heading">
+      <h2 id="policy-heading">6. Security, Privacy &amp; Validation Boundaries</h2>
+      <ul class="boundary-list">
+        <li><strong>Artifact trust boundary:</strong> Fixture SHA-256 values, <code>oracle_comparisons</code>, and internal <code>result_hash</code>/<code>provenance_hash</code> inside the JSON artifact are self-asserted or recomputable after tampering. Only matching raw artifact bytes against an independently trusted full 64-hex SHA-256 digest proves CI origin; otherwise the UI marks results <em>STRUCTURAL ONLY (ORIGIN UNVERIFIED)</em>. Missing Web Crypto fails closed.</li>
+        <li><strong>Read-only actions only:</strong> Agents can call only the 6 schema-validated read actions over the loaded replay artifact. No arbitrary file, URL, SQL, shell, mutation, or admin access exists.</li>
+        <li><strong>Router URL hardening:</strong> Router URLs reject embedded userinfo credentials, any query string (<code>?</code>), any fragment (<code>#</code>), and non-loopback <code>http:</code>. Completions URLs are built strictly from parsed origin and normalized pathname.</li>
+        <li><strong>Deny-by-default privacy:</strong> All <code>sly_data</code> allow rules are set to <code>false</code>. Private context never enters prompts or returns across boundaries.</li>
+        <li><strong>Closed peer policy:</strong> <code>allowed_peers: []</code> and <code>peer_policy.mode: "closed"</code>. Any future cross-origin peer contact requires explicit per-origin consent and never receives credentials.</li>
+        <li><strong>Honest conformance status:</strong> Passing local unit checks or the no-key walkthrough is <em>not</em> runtime conformance. Official conformance requires a real multi-agent model run and authorized static HTTPS deployment.</li>
+      </ul>
+      <details class="peer-details">
+        <summary>Peer Network Loader (MVP §3.2 — closed by default)</summary>
+        <p class="hint">Tests <code>peer_policy</code>, per-origin consent dialog, redirect blocking, and zero credential forwarding. Because <code>allowed_peers</code> is <code>[]</code> and <code>peer_policy.mode</code> is <code>"closed"</code>, external URLs are denied by default.</p>
+        <form id="peer-form" class="chat-form">
+          <label class="sr-only" for="peer-url-input">Peer network URL</label>
+          <input type="url" id="peer-url-input" placeholder="https://peer.example/agents/transit" autocomplete="off">
+          <button type="submit" id="peer-load-btn" class="btn btn-secondary">Request Peer Load</button>
+        </form>
+        <p id="peer-status" class="hint status-line" role="status" aria-live="polite"></p>
+      </details>
+    </section>
+  </main>
+
+  <dialog id="consent-dialog" aria-labelledby="consent-title">
+    <h2 id="consent-title">External Origin Consent Required</h2>
+    <p id="consent-body"></p>
+    <p class="hint">Your BYOK API key will <strong>never</strong> be sent to this peer origin.</p>
+    <div class="button-row">
+      <button type="button" id="consent-decline" class="btn btn-secondary">Decline</button>
+      <button type="button" id="consent-allow" class="btn btn-primary">Allow Once</button>
+      <button type="button" id="consent-always" class="btn btn-secondary">Allow for Session</button>
+    </div>
+  </dialog>
+
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

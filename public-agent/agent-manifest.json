@@ -1,0 +1,83 @@
+{
+  "brand": "INFERRA Freshness & Answer Integrity Agent (Synthetic Demo)",
+  "data_scope": "synthetic_fixture_only",
+  "spec_profile": {
+    "name": "Worldwide Agentic Web MVP Profile 0.2",
+    "version": "0.2",
+    "pinned_commit": "e4a8727d5c6807233b8976f28494bbdac7bc1c6e",
+    "spec_url": "https://github.com/cognizant-ai-labs/agentic-web/blob/e4a8727d5c6807233b8976f28494bbdac7bc1c6e/docs/worldwide_agentic_web_mvp_spec.md",
+    "license_reference": "Apache-2.0 (specification reference only; independent browser runtime)"
+  },
+  "networks": [
+    {
+      "name": "inferra_freshness",
+      "front_man": "inferra_guide",
+      "hocon": "./inferra_freshness.network.json",
+      "description": "Explains why citation-only monitoring misses newly qualifying entities (W4 to W5) and inspects verified synthetic replay evidence, hashes, and unresolved reasons.",
+      "tags": [
+        "freshness",
+        "provenance",
+        "evidence",
+        "synthetic-demo"
+      ],
+      "sample_queries": [
+        "What changed between W4 and W5 and why would citation-only monitoring miss entity C?",
+        "Show the exact document versions and character spans supporting eligible suppliers at W5.",
+        "Why is entity U unresolved at W4 and W5?",
+        "Compare W7 and W8 for eligible-suppliers."
+      ]
+    }
+  ],
+  "llm_router": {
+    "mock": false,
+    "byok_router": "https://openrouter.ai/api/v1",
+    "note": "No mandatory paid default router or embedded API key. Select any CORS-enabled OpenAI-compatible router, model, and session-only in-memory credential in settings. A separate no-key fixture walkthrough inspects verified evidence without LLM execution."
+  },
+  "allowed_peers": [],
+  "peer_policy": {
+    "mode": "closed",
+    "deny_origins": [],
+    "note": "Closed by default. No external peer origin is contacted without explicit user consent per origin and purpose."
+  },
+  "linking": {
+    "protocol": "nsdeploy-link/v1",
+    "exports": [
+      "inferra_freshness"
+    ],
+    "imports": []
+  },
+  "deployment": {
+    "mode": "static",
+    "self_contained_runtime": true,
+    "browser_mock": false,
+    "direct_byok": true,
+    "direct_mcp_requires_cors": false,
+    "public_mcp_facade": false,
+    "credential_storage": "memory_only"
+  },
+  "actions": {
+    "version": 1,
+    "module": "./site-actions.js",
+    "agentTools": [
+      "get_evidence_status",
+      "list_snapshots",
+      "get_snapshot",
+      "compare_watermarks",
+      "get_entity_evidence",
+      "get_unseen_insertion"
+    ],
+    "effects": {
+      "read": [
+        "website_get_evidence_status",
+        "website_list_snapshots",
+        "website_get_snapshot",
+        "website_compare_watermarks",
+        "website_get_entity_evidence",
+        "website_get_unseen_insertion"
+      ]
+    }
+  },
+  "theme": {
+    "primary": "#0f4c5c"
+  }
+}

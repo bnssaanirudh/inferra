@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "repository": "bnssaanirudh/inferra",
+  "commit": "2ca71a4095b29afdd16bb1cae964a002b77f2796",
+  "workflow_run_id": 52534423551,
+  "artifact_id": 18150835587,
+  "archive_sha256": "078bd96b296d9a17c1a28643b97d867e5353cb1cdd6110472e73e908b1949041",
+  "extracted_sha256": "b14d02f412a115a162e080bc00db546a0fa3cc1daeadf7d41c0240b4fd1f02f4",
+  "extracted_bytes": 20300,
+  "data_scope": "synthetic_fixture_only"
+}

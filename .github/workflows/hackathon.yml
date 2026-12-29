@@ -1,0 +1,121 @@
+name: INFERRA hackathon evidence gate
+on:
+  push:
+    branches: ["hackathon/open-agentic-web"]
+  pull_request:
+    branches: ["hackathon/open-agentic-web"]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  evidence:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cargo fmt --all -- --check
+      - run: cargo test --workspace --locked
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+      - run: cargo build --release --locked --bin inferra
+      - run: python -m pip install numpy==1.26.4 hnswlib==0.8.0
+      - run: INFERRA_BIN="$PWD/target/release/inferra" python -m unittest discover -s tests -v
+      - name: Replay and verify public synthetic evidence
+        run: |
+          python tools/hackathon_export.py --binary target/release/inferra --output "$RUNNER_TEMP/export-a/verified-replay.json"
+          python tools/hackathon_export.py --binary target/release/inferra --output "$RUNNER_TEMP/export-b/verified-replay.json"
+          cmp "$RUNNER_TEMP/export-a/verified-replay.json" "$RUNNER_TEMP/export-b/verified-replay.json"
+      - name: Verify public-agent static package and real CI replay artifact
+        run: |
+          node --check public-agent/app.js
+          node --check public-agent/site-actions.js
+          python -m py_compile public-agent/dev_server.py
+          node --test public-agent/tests/manifest_and_network.test.mjs public-agent/tests/evidence_and_actions.test.mjs public-agent/tests/orchestrator_and_privacy.test.mjs public-agent/tests/adversarial_reliability.test.mjs
+          python -m unittest discover -s public-agent/tests -p "test_*.py" -v
+          node public-agent/tests/check_mvp02_conformance.mjs
+          node public-agent/tests/external_consumer_interop.mjs
+          python public-agent/build_release.py --qualified --out dist/public-agent --replay-json "$RUNNER_TEMP/export-a/verified-replay.json"
+          node public-agent/tests/check_qualified_bundle.mjs dist/public-agent
+          python public-agent/build_worker.py --bundle dist/public-agent --output "$RUNNER_TEMP/qualified-worker.mjs"
+          node public-agent/tests/check_worker.mjs "$RUNNER_TEMP/qualified-worker.mjs"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qualified-public-agent
+          path: dist/public-agent/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: verified-synthetic-replay
+          path: ${{ runner.temp }}/export-a/verified-replay.json
+          if-no-files-found: error
+  official-scripted:
+    # This is the official checker in local scripted-only mode, not live conformance.
+    needs: evidence
+    runs-on: ubuntu-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: cognizant-ai-labs/agentic-web
+          ref: c1083748806d7c1d84fea06e85142630c39f73cb
+          path: upstream-agentic-web
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/download-artifact@v4
+        with:
+          name: qualified-public-agent
+          path: dist/public-agent
+      - name: Verify browser and qualified release
+        run: |
+          command -v google-chrome
+          google-chrome --version
+          node public-agent/tests/check_qualified_bundle.mjs dist/public-agent
+      - name: Official local scripted conformance (no model keys)
+        run: |
+          python public-agent/dev_server.py --port 18765 --bundle-dir dist/public-agent > "$RUNNER_TEMP/inferra-server.log" 2>&1 &
+          server_pid=$!
+          trap 'kill "$server_pid" 2>/dev/null || true' EXIT
+          for i in {1..20}; do
+            if curl --fail --silent http://127.0.0.1:18765/agent-manifest.json > /dev/null; then break; fi
+            sleep 1
+          done
+          mkdir -p "$RUNNER_TEMP/official-check"
+          node upstream-agentic-web/conformance/check_site.mjs http://127.0.0.1:18765/ --local-site --scripted-only --chrome "$(command -v google-chrome)" --json > "$RUNNER_TEMP/official-check/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: official-local-scripted-conformance
+          path: |
+            ${{ runner.temp }}/official-check/report.json
+            ${{ runner.temp }}/inferra-server.log
+          if-no-files-found: warn
+      - name: Official public HTTPS scripted conformance (no model keys)
+        if: success()
+        env:
+          INFERRA_PUBLIC_URL: https://inferra-freshness-agent.badampudi-agasthya20.chatgpt.site/
+        run: |
+          mkdir -p "$RUNNER_TEMP/public-check"
+          curl --fail --silent --show-error --location "$INFERRA_PUBLIC_URL/data/verified-replay.json" -o "$RUNNER_TEMP/public-check/verified-replay.json"
+          node public-agent/tests/check_real_artifact.mjs "$RUNNER_TEMP/public-check/verified-replay.json" --trusted-sha256 b14d02f412a115a162e080bc00db546a0fa3cc1daeadf7d41c0240b4fd1f02f4
+          node upstream-agentic-web/conformance/check_site.mjs "$INFERRA_PUBLIC_URL" --scripted-only --chrome "$(command -v google-chrome)" --json > "$RUNNER_TEMP/public-check/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: official-public-scripted-conformance
+          path: ${{ runner.temp }}/public-check/report.json
+          if-no-files-found: warn

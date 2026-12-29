@@ -1,0 +1,58 @@
+name: INFERRA static Pages deploy (manual only)
+# Explicit authorization is required before enabling Pages or dispatching.
+on:
+  workflow_dispatch:
+    inputs:
+      confirm_publish:
+        description: 'Type "PUBLISH" to authorize building and deploying the static demo'
+        required: true
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: pages
+  cancel-in-progress: false
+jobs:
+  build:
+    if: ${{ inputs.confirm_publish == 'PUBLISH' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: cargo build --release --locked --bin inferra
+      - name: Replay and qualify evidence-bound static package
+        run: |
+          python tools/hackathon_export.py --binary target/release/inferra --output "$RUNNER_TEMP/verified-replay.json"
+          python public-agent/build_release.py --qualified --out dist/public-agent --replay-json "$RUNNER_TEMP/verified-replay.json"
+          node public-agent/tests/check_qualified_bundle.mjs dist/public-agent
+      - name: Validate static package checks
+        run: |
+          node --test public-agent/tests/manifest_and_network.test.mjs \
+                      public-agent/tests/evidence_and_actions.test.mjs \
+                      public-agent/tests/orchestrator_and_privacy.test.mjs \
+                      public-agent/tests/adversarial_reliability.test.mjs
+          python -m unittest discover -s public-agent/tests -p "test_*.py" -v
+          node public-agent/tests/check_mvp02_conformance.mjs
+      - uses: actions/upload-pages-artifact@v3
+        with:
+          path: dist/public-agent
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
