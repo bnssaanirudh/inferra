@@ -40,3 +40,12 @@ https://inferra-freshness-agent.badampudi-agasthya20.chatgpt.site/ .
 The static bundle was built from commit `d7d9a7bcb1bd3ee9d19f8f7417b7c946d5489fdf`;
 the packaged artifact matched the reviewed digest and passed built-bundle checks.
 Official public scripted conformance and live-key qualification remain separate.
+
+
+The static deployment's official public checker initially failed M2/N2:
+the host did not honor `_headers`. Version 2 of the same public Site uses
+the qualified read-only Worker serving unchanged assets, with explicit
+CORS on manifest, network and links. Local Worker checks verified all file
+digests, CORS, and rejection of unsupported paths/methods. The public checker
+must still be rerun on the updated deployment. Per owner instruction, genuine
+model inference remains pending; no keys or paid services will be obtained.

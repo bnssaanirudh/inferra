@@ -39,3 +39,20 @@ optional digest parameter has been removed.
 2. Confirm the page badge displays **`Evidence: DIGEST-VERIFIED`** (not `STRUCTURAL ONLY` or `ABSENT`).
 3. Confirm a real BYOK multi-agent model query delegates `inferra_guide` → `freshness_agent` / `evidence_agent` → read-only `website_*` actions without persisting credentials.
 4. Run the official Open Agentic Web Stage 1 conformance check against the live HTTPS URL.
+
+
+## 5. Fallback for hosts that ignore static headers
+
+If a hosting platform ignores `_headers`, generate a read-only Worker from the
+same qualified static package:
+
+```bash
+python public-agent/build_worker.py --bundle dist/public-agent --output dist-worker/index.mjs
+node public-agent/tests/check_worker.mjs dist-worker/index.mjs
+```
+
+The module serves the exact packaged asset bytes with explicit CORS on the
+three public agent discovery artifacts, MIME, privacy and CSP headers. It has
+no inference backend, credentials, writes, or external requests. The public
+Sites deployment uses this fallback at
+https://inferra-freshness-agent.badampudi-agasthya20.chatgpt.site/ .

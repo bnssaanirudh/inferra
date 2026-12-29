@@ -45,6 +45,8 @@ jobs:
           node public-agent/tests/external_consumer_interop.mjs
           python public-agent/build_release.py --qualified --out dist/public-agent --replay-json "$RUNNER_TEMP/export-a/verified-replay.json"
           node public-agent/tests/check_qualified_bundle.mjs dist/public-agent
+          python public-agent/build_worker.py --bundle dist/public-agent --output "$RUNNER_TEMP/qualified-worker.mjs"
+          node public-agent/tests/check_worker.mjs "$RUNNER_TEMP/qualified-worker.mjs"
       - uses: actions/upload-artifact@v4
         with:
           name: qualified-public-agent
