@@ -1,5 +1,11 @@
 # Inferra — v1.0 development candidate
 
+> **Open Agentic Web Challenge Entry Point (Branch: `hackathon/open-agentic-web`)**  
+> **Problem in 1 sentence:** Citation-only monitoring misses newly qualifying records when previously cited documents stay unchanged — INFERRA detects stale answers using an exact versioned engine and explains them via a portable MVP Profile 0.2 multi-agent browser package.  
+> - **Start here:** [docs/FINAL_SUBMISSION_READINESS.md](docs/FINAL_SUBMISSION_READINESS.md) · [docs/submission-package.md](docs/submission-package.md) · [public-agent/README.md](public-agent/README.md)  
+> - **Try locally (no installs):** `python public-agent/dev_server.py --port 8080` → open `http://127.0.0.1:8080/`  
+> - **Note:** Demo scope is `synthetic_fixture_only`; live BYOK model execution, extracted CI artifact pinning, and authorized public HTTPS deployment are pending before final submission.
+
 **Owner:** Badampudi Agasthya Anirudh · VIT Vellore  
 **Reference Specification:** [Inferra_Implementation_01.md](Inferra_Implementation_01.md)  
 **Repository:** https://github.com/bnssaanirudh/inferra
