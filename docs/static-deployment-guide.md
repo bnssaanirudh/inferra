@@ -4,36 +4,28 @@ Do **not** deploy publicly without explicit project authorization.
 
 ## 1. Obtain & Independently Verify the CI Artifact
 
-Download `verified-synthetic-replay` (artifact `18147975982`) from CI run
-`52527305983`:
-https://github.com/bnssaanirudh/inferra/actions/runs/52527305983
-
-Extract `verified-replay.json` and independently verify its SHA-256:
-
-```powershell
-Get-FileHash -Algorithm SHA256 path\to\verified-replay.json | Select-Object -ExpandProperty Hash
-```
-
-Confirm it matches the CI-reported digest:
-`b14d02f412a115a162e080bc00db546a0fa3cc1daeadf7d41c0240b4fd1f02f4`.
+The reviewed reference is artifact `18150835587` from
+[CI run 52534423551](https://github.com/bnssaanirudh/inferra/actions/runs/52534423551)
+at commit `2ca71a4`. Both downloaded ZIP and extracted JSON were independently
+hashed, with exact matches to GitHub's artifact metadata and CI logs. See
+[`public-agent/reviewed-evidence.json`](../public-agent/reviewed-evidence.json).
+Future builds must reproduce those exact 20,300 bytes, not trust a digest
+computed only from their own output.
 
 ## 2. Build the Reproducible Static Release Bundle
 
 ```bash
-python public-agent/build_release.py \
-  --out dist/public-agent \
-  --replay-json path/to/verified-replay.json \
-  --expected-sha256 b14d02f412a115a162e080bc00db546a0fa3cc1daeadf7d41c0240b4fd1f02f4 \
-  --pin-digest
+python public-agent/build_release.py --qualified --out dist/public-agent --replay-json path/to/verified-replay.json
 ```
 
-This command:
-
-1. Independently hashes the extracted file and aborts on mismatch or missing file.
-2. Runs `public-agent/tests/check_real_artifact.mjs` against it with `--trusted-sha256`.
-3. Copies only static runtime assets (excludes `tests/`, `dev_server.py`, `build_release.py`, `package.json`).
-4. Pins `TRUSTED_ARTIFACT_SHA256` inside the **built** `dist/public-agent/runtime/evidence.js` copy only.
-5. Writes `dist/public-agent/data/verified-replay.json` and a deterministic `RELEASE_MANIFEST.json`.
+This mode rejects missing or changed bytes, runs the real-artifact checker
+against the independently reviewed digest, pins that digest in the built
+runtime and includes the replay. It disallows operator digest overrides
+and skipping verification. CI regenerates the native replay, compares two
+runs byte for byte and uploads `qualified-public-agent` for preview or
+authorized static deployment. The manual Pages workflow regenerates the
+replay and invokes the same qualified build before upload; the old unused
+optional digest parameter has been removed.
 
 ## 3. Free Static HTTPS Hosting Options
 

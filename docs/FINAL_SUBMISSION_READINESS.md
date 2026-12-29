@@ -1,5 +1,7 @@
 # INFERRA — Final Submission Readiness Report (Release Candidate Freeze)
 
+> **Post-freeze evidence update:** See [release evidence closure](release-evidence-closure.md). The independently downloaded artifact now matches the reviewed hash, and the qualified release builder pins it. This report below retains the original pre-closure baseline; live inference, public deployment, official conformance, and submission still remain pending.
+
 **Date:** 2026-12-29  
 **Repository:** https://github.com/bnssaanirudh/inferra  
 **Branch:** `hackathon/open-agentic-web`  

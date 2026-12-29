@@ -142,23 +142,46 @@ def build_release(
     return manifest
 
 
+
+def build_qualified_release(out_dir: Path, replay_json: Path) -> dict:
+    """Require the independently reviewed CI digest, never a caller-selected pin."""
+    record = json.loads((PKG_ROOT / "reviewed-evidence.json").read_text("utf-8"))
+    if record.get("schema_version") != 1 or record.get("data_scope") != "synthetic_fixture_only":
+        raise ValueError("Invalid reviewed evidence record")
+    expected = record["extracted_sha256"]
+    if not SHA256_RE.fullmatch(expected):
+        raise ValueError("Reviewed evidence digest is invalid")
+    if replay_json.stat().st_size != record["extracted_bytes"]:
+        raise ValueError("Reviewed evidence byte length mismatch")
+    return build_release(
+        out_dir=out_dir, replay_json=replay_json,
+        expected_sha256=expected, pin_digest=True, verify_with_node=True,
+    )
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True, help="Output directory for static bundle")
     parser.add_argument("--replay-json", type=Path, default=None, help="Extracted verified-replay.json path")
     parser.add_argument("--expected-sha256", type=str, default=None, help="Expected full 64-hex SHA-256 of replay JSON")
     parser.add_argument("--pin-digest", action="store_true", help="Pin --expected-sha256 in the built runtime/evidence.js")
+    parser.add_argument("--qualified", action="store_true", help="Require the reviewed CI evidence digest and bundle verified data")
     parser.add_argument("--skip-node-check", action="store_true", help="Skip check_real_artifact.mjs (unit tests only)")
     args = parser.parse_args()
 
     try:
-        manifest = build_release(
-            out_dir=args.out.resolve(),
-            replay_json=args.replay_json.resolve() if args.replay_json else None,
-            expected_sha256=args.expected_sha256,
-            pin_digest=args.pin_digest,
-            verify_with_node=not args.skip_node_check,
-        )
+        if args.qualified:
+            if not args.replay_json or args.expected_sha256 or args.pin_digest or args.skip_node_check:
+                raise ValueError("--qualified requires --replay-json and disallows digest overrides or skipped checks")
+            manifest = build_qualified_release(args.out.resolve(), args.replay_json.resolve())
+        else:
+            manifest = build_release(
+                out_dir=args.out.resolve(),
+                replay_json=args.replay_json.resolve() if args.replay_json else None,
+                expected_sha256=args.expected_sha256,
+                pin_digest=args.pin_digest,
+                verify_with_node=not args.skip_node_check,
+            )
     except Exception as exc:
         print(f"BUILD_FAILED: {exc}", file=sys.stderr)
         sys.exit(1)

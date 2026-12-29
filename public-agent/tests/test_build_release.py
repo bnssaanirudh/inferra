@@ -4,13 +4,14 @@ from __future__ import annotations
 import hashlib
 import json
 import sys
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 
 PKG_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(PKG_ROOT))
-from build_release import build_release  # noqa: E402
+from build_release import build_release, build_qualified_release  # noqa: E402
 
 
 class BuildReleaseTest(unittest.TestCase):
@@ -83,6 +84,30 @@ class BuildReleaseTest(unittest.TestCase):
             self.assertIn("export const TRUSTED_ARTIFACT_SHA256 = null;", src_ev)
             rel_manifest = json.loads((out / "RELEASE_MANIFEST.json").read_text("utf-8"))
             self.assertEqual(rel_manifest["files"]["data/verified-replay.json"], digest)
+
+
+    def test_qualified_mode_rejects_same_size_tampering(self) -> None:
+        record = json.loads((PKG_ROOT / "reviewed-evidence.json").read_text("utf-8"))
+        with tempfile.TemporaryDirectory() as tmp:
+            sample = Path(tmp) / "verified-replay.json"
+            sample.write_bytes(b"x" * record["extracted_bytes"])
+            out = Path(tmp) / "out"
+            with self.assertRaisesRegex(ValueError, "SHA-256 mismatch"):
+                build_qualified_release(out, sample)
+            self.assertFalse(out.exists())
+
+    def test_qualified_mode_cannot_bypass_verification(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "out"
+            for extra in ([], ["--replay-json", "missing.json", "--skip-node-check"],
+                          ["--replay-json", "missing.json", "--expected-sha256", "0"*64]):
+                run = subprocess.run(
+                    [sys.executable, str(PKG_ROOT / "build_release.py"), "--qualified",
+                     "--out", str(out), *extra], capture_output=True, text=True,
+                )
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn("--qualified requires", run.stderr)
+                self.assertFalse(out.exists())
 
 
 if __name__ == "__main__":

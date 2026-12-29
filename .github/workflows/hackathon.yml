@@ -43,7 +43,13 @@ jobs:
           python -m unittest discover -s public-agent/tests -p "test_*.py" -v
           node public-agent/tests/check_mvp02_conformance.mjs
           node public-agent/tests/external_consumer_interop.mjs
-          node public-agent/tests/check_real_artifact.mjs "$RUNNER_TEMP/export-a/verified-replay.json"
+          python public-agent/build_release.py --qualified --out dist/public-agent --replay-json "$RUNNER_TEMP/export-a/verified-replay.json"
+          node public-agent/tests/check_qualified_bundle.mjs dist/public-agent
+      - uses: actions/upload-artifact@v4
+        with:
+          name: qualified-public-agent
+          path: dist/public-agent/
+          if-no-files-found: error
       - uses: actions/upload-artifact@v4
         with:
           name: verified-synthetic-replay

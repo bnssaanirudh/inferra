@@ -1,5 +1,5 @@
 name: INFERRA static Pages deploy (manual only)
-# Requires explicit authorization before enabling GitHub Pages or running workflow_dispatch.
+# Explicit authorization is required before enabling Pages or dispatching.
 on:
   workflow_dispatch:
     inputs:
@@ -7,32 +7,32 @@ on:
         description: 'Type "PUBLISH" to authorize building and deploying the static demo'
         required: true
         type: string
-      expected_artifact_sha256:
-        description: "Full 64-hex SHA-256 of extracted verified-replay.json (optional until pinned)"
-        required: false
-        type: string
 permissions:
   contents: read
-  pages: write
-  id-token: write
 concurrency:
-  group: "pages"
+  group: pages
   cancel-in-progress: false
 jobs:
   build:
     if: ${{ inputs.confirm_publish == 'PUBLISH' }}
     runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Build static package
+      - run: cargo build --release --locked --bin inferra
+      - name: Replay and qualify evidence-bound static package
         run: |
-          python public-agent/build_release.py --out dist/public-agent
+          python tools/hackathon_export.py --binary target/release/inferra --output "$RUNNER_TEMP/verified-replay.json"
+          python public-agent/build_release.py --qualified --out dist/public-agent --replay-json "$RUNNER_TEMP/verified-replay.json"
+          node public-agent/tests/check_qualified_bundle.mjs dist/public-agent
       - name: Validate static package checks
         run: |
           node --test public-agent/tests/manifest_and_network.test.mjs \
@@ -47,6 +47,9 @@ jobs:
   deploy:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
