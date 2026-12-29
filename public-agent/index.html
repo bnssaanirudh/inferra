@@ -99,7 +99,7 @@
 
     <section class="card" aria-labelledby="timeline-heading">
       <div class="card-header">
-        <h2 id="timeline-heading">3. Scenario Timeline (W4 → W10) &amp; Unseen Insertion</h2>
+        <h2 id="timeline-heading">3. Scenario Timeline (W4 → W10) &amp; Freshness Comparison</h2>
         <div class="inline-actions" aria-label="Entity spotlight selector">
           <span class="hint-inline">Inspect entity:</span>
           <div id="entity-controls" class="entity-bar" role="group" aria-label="Fixture entity selector"></div>
@@ -115,8 +115,33 @@
         <span id="wm-current-label" class="badge badge-profile" aria-live="polite">W5</span>
       </div>
       <div id="timeline-controls" class="timeline-bar" role="group" aria-label="Watermark snapshots"></div>
+      <div id="entity-summary-row" class="pill-summary-row" aria-label="Entity membership summary"></div>
       <div id="snapshot-detail" class="snapshot-grid"></div>
       <div id="entity-detail" class="entity-panel" aria-live="polite"></div>
+
+      <div class="comparison-wrap">
+        <div class="card-header comparison-header">
+          <h3>Citation-Only Monitoring vs. INFERRA Query-Aware Engine</h3>
+          <span class="badge badge-synth">Measured replay data · Illustrative agent impact</span>
+        </div>
+        <p class="hint">
+          Select any scenario row to inspect that watermark. The right-most column is an illustrative explanation of why each exact state transition matters for autonomous AI agents.
+        </p>
+        <div class="table-scroll">
+          <table class="comparison-table">
+            <thead>
+              <tr>
+                <th scope="col">Transition</th>
+                <th scope="col">Scenario</th>
+                <th scope="col">Citation-Only Baseline</th>
+                <th scope="col">INFERRA Native Replay</th>
+                <th scope="col">Why It Matters for Autonomous Agents</th>
+              </tr>
+            </thead>
+            <tbody id="comparison-tbody"></tbody>
+          </table>
+        </div>
+      </div>
     </section>
 
     <section class="grid-two">
@@ -143,22 +168,23 @@
           <h2 id="trace-heading">5. Observable Execution Trace &amp; Graph</h2>
           <button type="button" id="clear-trace-btn" class="btn btn-secondary">Clear Trace</button>
         </div>
-        <div class="agent-graph" aria-label="Published agent graph">
-          <div class="graph-node node-front">
-            <strong>inferra_guide</strong>
+        <div class="agent-graph" aria-label="Interactive published agent graph">
+          <button type="button" class="graph-node node-front state-idle" data-node="inferra_guide" aria-pressed="true">
+            <span class="node-top"><strong>inferra_guide</strong><span class="node-state-pill" data-state-label="inferra_guide">idle</span></span>
             <span>Front agent · status, list_snapshots</span>
-          </div>
+          </button>
           <div class="graph-arrows" aria-hidden="true">↳ delegates to</div>
           <div class="graph-children">
-            <div class="graph-node">
-              <strong>freshness_agent</strong>
-              <span>unseen_insertion, compare_watermarks, get_snapshot</span>
-            </div>
-            <div class="graph-node">
-              <strong>evidence_agent</strong>
-              <span>evidence_status, get_snapshot, get_entity_evidence</span>
-            </div>
+            <button type="button" class="graph-node state-idle" data-node="freshness_agent" aria-pressed="false">
+              <span class="node-top"><strong>freshness_agent</strong><span class="node-state-pill" data-state-label="freshness_agent">idle</span></span>
+              <span>unseen_insertion, compare, snapshot</span>
+            </button>
+            <button type="button" class="graph-node state-idle" data-node="evidence_agent" aria-pressed="false">
+              <span class="node-top"><strong>evidence_agent</strong><span class="node-state-pill" data-state-label="evidence_agent">idle</span></span>
+              <span>status, snapshot, entity_evidence</span>
+            </button>
           </div>
+          <div id="graph-node-inspector" class="graph-inspector" aria-live="polite"></div>
         </div>
         <ol id="trace-log" class="trace-list" aria-live="polite"></ol>
       </div>

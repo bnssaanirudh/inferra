@@ -21,6 +21,62 @@ let evidenceState = {
 };
 let selectedWatermark = 5;
 let selectedEntity = "C";
+let selectedGraphNode = "inferra_guide";
+const agentStates = {
+  inferra_guide: { state: "idle", calls: 0, tools: ["freshness_agent", "evidence_agent", "website_get_evidence_status", "website_list_snapshots"] },
+  freshness_agent: { state: "idle", calls: 0, tools: ["website_get_unseen_insertion", "website_compare_watermarks", "website_get_snapshot"] },
+  evidence_agent: { state: "idle", calls: 0, tools: ["website_get_evidence_status", "website_get_snapshot", "website_get_entity_evidence"] },
+};
+const DIFFERENTIATION_SCENARIOS = [
+  {
+    to: 5,
+    transition: "W4 → W5",
+    scenario: "Unseen qualifying insertion (C)",
+    citationOnly: "MISSES C — stays [A, B] (doc-A, doc-B unchanged)",
+    impact: "Prevents silent omission when new eligible records enter a corpus without touching prior citations.",
+    missed: true,
+  },
+  {
+    to: 6,
+    transition: "W5 → W6",
+    scenario: "Irrelevant memo update (memo-01)",
+    citationOnly: "No change",
+    impact: "Prevents false alarms and unnecessary agent re-planning on unrelated documents.",
+    missed: false,
+  },
+  {
+    to: 7,
+    transition: "W6 → W7",
+    scenario: "Provenance-only change (doc-A@v2)",
+    citationOnly: "Flags doc-A changed (cannot tell if answer shifted)",
+    impact: "Separates answer stability (result_hash unchanged) from citation lineage updates (provenance_hash changed).",
+    missed: false,
+  },
+  {
+    to: 8,
+    transition: "W7 → W8",
+    scenario: "Entity disqualification (doc-C@v2)",
+    citationOnly: "Detects doc-C changed; removes C",
+    impact: "Prevents acting on suppliers that no longer satisfy query predicates.",
+    missed: false,
+  },
+  {
+    to: 9,
+    transition: "W8 → W9",
+    scenario: "Entity deletion / tombstone (doc-C@v3)",
+    citationOnly: "Detects doc-C removed",
+    impact: "Ensures retracted records leave active eligibility answers cleanly with full history preserved.",
+    missed: false,
+  },
+  {
+    to: 10,
+    transition: "W9 → W10",
+    scenario: "Entity restoration (doc-C@v4)",
+    citationOnly: "MISSES restore — doc-C left prior citation set at W8/W9",
+    impact: "Re-admits restored entities once they re-qualify, preventing permanent blind spots after temporary outages.",
+    missed: true,
+  },
+];
 const FIXTURE_ENTITIES = ["A", "B", "C", "D", "U"];
 const TRANSITION_TAGS = {
   4: { label: "Initial state · U unresolved", kind: "" },
@@ -56,8 +112,11 @@ const els = {
   wmPrevBtn: document.getElementById("wm-prev-btn"),
   wmNextBtn: document.getElementById("wm-next-btn"),
   wmCurrentLabel: document.getElementById("wm-current-label"),
+  entitySummaryRow: document.getElementById("entity-summary-row"),
+  comparisonTbody: document.getElementById("comparison-tbody"),
   snapshotDetail: document.getElementById("snapshot-detail"),
   entityDetail: document.getElementById("entity-detail"),
+  graphNodeInspector: document.getElementById("graph-node-inspector"),
   chatMessages: document.getElementById("chat-messages"),
   chatForm: document.getElementById("chat-form"),
   chatInput: document.getElementById("chat-input"),
@@ -85,8 +144,59 @@ function el(tag, className = "", text = "") {
   return node;
 }
 
+function resetAgentStates() {
+  for (const key of Object.keys(agentStates)) {
+    agentStates[key].state = "idle";
+    agentStates[key].calls = 0;
+  }
+  renderAgentGraph();
+}
+
+function renderAgentGraph() {
+  for (const [name, info] of Object.entries(agentStates)) {
+    const node = document.querySelector(`[data-node="${name}"]`);
+    const pill = document.querySelector(`[data-state-label="${name}"]`);
+    if (node) {
+      node.classList.remove("state-idle", "state-running", "state-completed", "state-error");
+      node.classList.add(`state-${info.state}`);
+      node.setAttribute("aria-pressed", String(name === selectedGraphNode));
+    }
+    if (pill) pill.textContent = info.calls > 0 ? `${info.state} (${info.calls})` : info.state;
+  }
+  const active = agentStates[selectedGraphNode];
+  if (els.graphNodeInspector && active) {
+    els.graphNodeInspector.textContent =
+      `Selected: ${selectedGraphNode} · state=${active.state} · calls=${active.calls} · sly_data=false (deny-by-default) · tools=[${active.tools.join(", ")}]`;
+  }
+}
+
+function updateGraphFromTrace(safe) {
+  if (safe.type === "agent.started" && agentStates[safe.agent]) {
+    agentStates[safe.agent].state = "running";
+    agentStates[safe.agent].calls += 1;
+    renderAgentGraph();
+  } else if (safe.type === "agent.completed" && agentStates[safe.agent]) {
+    agentStates[safe.agent].state = "completed";
+    renderAgentGraph();
+  } else if ((safe.type === "tool.failed" || safe.type === "budget.exceeded") && agentStates[safe.agent]) {
+    agentStates[safe.agent].state = "error";
+    renderAgentGraph();
+  } else if (safe.type === "walkthrough.action_completed") {
+    const owner =
+      safe.tool === "website_get_unseen_insertion" || safe.tool === "website_compare_watermarks"
+        ? "freshness_agent"
+        : safe.tool === "website_get_entity_evidence"
+          ? "evidence_agent"
+          : "inferra_guide";
+    agentStates[owner].state = "completed";
+    agentStates[owner].calls += 1;
+    renderAgentGraph();
+  }
+}
+
 function appendTrace(event) {
   const safe = redactSecrets(event, credentialStore.getActiveSecrets());
+  updateGraphFromTrace(safe);
   const li = el("li", "trace-item");
   const summaryParts = [safe.type];
   if (safe.agent) summaryParts.push(`agent=${safe.agent}`);
@@ -296,8 +406,49 @@ async function renderEntitySpotlight() {
   els.entityDetail.appendChild(card);
 }
 
+async function renderComparisonTable() {
+  clearNode(els.comparisonTbody);
+  for (const row of DIFFERENTIATION_SCENARIOS) {
+    const tr = el("tr", `${row.to === selectedWatermark ? "is-selected" : ""} ${row.missed ? "is-missed" : ""}`.trim());
+    tr.tabIndex = 0;
+    tr.setAttribute("role", "button");
+    tr.setAttribute("aria-label", `Inspect ${row.transition}: ${row.scenario}`);
+    const activate = () => {
+      selectedWatermark = row.to;
+      renderTimeline();
+    };
+    tr.addEventListener("click", activate);
+    tr.addEventListener("keydown", (ev) => {
+      if (ev.key === "Enter" || ev.key === " ") {
+        ev.preventDefault();
+        activate();
+      }
+    });
+
+    let nativeCell = "Load replay artifact";
+    if (isUsableEvidenceState(evidenceState)) {
+      const diffRes = await siteActions.invoke("website_compare_watermarks", {
+        from_watermark: row.to - 1,
+        to_watermark: row.to,
+      });
+      if (diffRes.ok) {
+        const df = diffRes.result;
+        nativeCell = `after=[${df.confirmed_after.join(", ")}] · +[${df.added_confirmed.join(",") || "—"}] -[${df.removed_confirmed.join(",") || "—"}] · resultChanged=${df.result_hash_changed} · provChanged=${df.provenance_hash_changed}`;
+      }
+    }
+
+    tr.appendChild(el("td", "mono", row.transition));
+    tr.appendChild(el("td", "", row.scenario));
+    tr.appendChild(el("td", "", row.citationOnly));
+    tr.appendChild(el("td", "", nativeCell));
+    tr.appendChild(el("td", "", row.impact));
+    els.comparisonTbody.appendChild(tr);
+  }
+}
+
 async function renderTimeline() {
   clearNode(els.timelineControls);
+  clearNode(els.entitySummaryRow);
   clearNode(els.snapshotDetail);
   clearNode(els.entityControls);
   clearNode(els.entityDetail);
@@ -307,6 +458,7 @@ async function renderTimeline() {
     els.snapshotDetail.appendChild(
       el("div", "sub-card", "Timeline unavailable until a structurally valid replay artifact is loaded."),
     );
+    await renderComparisonTable();
     return;
   }
 
@@ -377,6 +529,24 @@ async function renderTimeline() {
   if (snapRes.ok) {
     const d = snapRes.result;
     const ans = d.answer;
+    els.entitySummaryRow.appendChild(el("span", "badge badge-ok", `Confirmed: ${ans.confirmed_entities.join(", ") || "none"}`));
+    els.entitySummaryRow.appendChild(el("span", "badge badge-warn", `Unresolved: ${ans.unresolved_entities.join(", ") || "none"}`));
+    if (selectedWatermark > 4) {
+      const prevCmp = await siteActions.invoke("website_compare_watermarks", {
+        from_watermark: selectedWatermark - 1,
+        to_watermark: selectedWatermark,
+      });
+      if (prevCmp.ok && prevCmp.result.added_confirmed.length > 0) {
+        els.entitySummaryRow.appendChild(
+          el("span", "badge badge-synth", `Newly discovered: ${prevCmp.result.added_confirmed.join(", ")}`),
+        );
+      }
+      if (prevCmp.ok && prevCmp.result.removed_confirmed.length > 0) {
+        els.entitySummaryRow.appendChild(
+          el("span", "badge badge-err", `Removed: ${prevCmp.result.removed_confirmed.join(", ")}`),
+        );
+      }
+    }
     const card = el("div", "sub-card");
     card.appendChild(el("h3", "", `W${d.watermark}: ${d.note}`));
     card.appendChild(el("p", "", `Confirmed (${ans.confirmed_count}): [${ans.confirmed_entities.join(", ")}]`));
@@ -403,6 +573,7 @@ async function renderTimeline() {
   }
 
   await renderEntitySpotlight();
+  await renderComparisonTable();
 }
 
 function updateRouterBadge() {
@@ -583,7 +754,17 @@ els.chatForm.addEventListener("submit", async (ev) => {
 
 els.clearTraceBtn.addEventListener("click", () => {
   clearNode(els.traceLog);
+  resetAgentStates();
 });
+
+document.querySelectorAll("[data-node]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    selectedGraphNode = btn.getAttribute("data-node") || "inferra_guide";
+    renderAgentGraph();
+  });
+});
+
+renderAgentGraph();
 
 els.peerForm.addEventListener("submit", async (ev) => {
   ev.preventDefault();

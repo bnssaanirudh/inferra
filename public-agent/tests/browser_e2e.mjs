@@ -402,6 +402,37 @@ async function run() {
     assert.match(uText, /unresolved/i);
     assert.match(uText, /explicit_unknown/);
 
+    // Verify all 6 differentiation rows render and clicking W10 moves slider
+    const diffRows = await cdp.eval(`document.querySelectorAll("#comparison-tbody tr").length`);
+    assert.equal(diffRows, 6, "Expected 6 differentiation comparison rows (W5..W10)");
+    await cdp.eval(`document.querySelectorAll("#comparison-tbody tr")[5].click()`);
+    await sleep(200);
+    const w10Label = await cdp.eval(`document.getElementById("wm-current-label").textContent`);
+    assert.equal(w10Label, "W10");
+
+    // Reset to W5 for clean screenshots after checking links and orchestration
+    await cdp.eval(`document.querySelectorAll("#comparison-tbody tr")[0].click()`);
+    await sleep(200);
+
+    // Check zero broken internal links in header navigation
+    const linkResults = await cdp.eval(`
+      (async () => {
+        const hrefs = Array.from(document.querySelectorAll("a[href]"))
+          .map(a => a.getAttribute("href"))
+          .filter(h => h && !h.startsWith("#") && !h.startsWith("http"));
+        const checks = [];
+        for (const h of hrefs) {
+          const r = await fetch(h);
+          checks.push({ href: h, status: r.status });
+        }
+        return checks;
+      })()
+    `);
+    assert.ok(linkResults.length >= 4);
+    for (const lc of linkResults) {
+      assert.equal(lc.status, 200, `Broken internal link ${lc.href}: HTTP ${lc.status}`);
+    }
+
     // Invalid watermark rejected directly via ES module import in real Chrome
     const invalidWmResult = await cdp.eval(`
       (async () => {
@@ -454,6 +485,32 @@ async function run() {
     assert.equal(traceText.includes(testKey), false, "Key must never appear in trace");
     assert.ok(mockRouter.seenAuth.every((h) => h === `Bearer ${testKey}`));
 
+    // Verify interactive agent-graph nodes updated from idle -> completed
+    const nodeStates = await cdp.eval(`({
+      guide: document.querySelector('[data-state-label="inferra_guide"]').textContent,
+      fresh: document.querySelector('[data-state-label="freshness_agent"]').textContent,
+      evid: document.querySelector('[data-state-label="evidence_agent"]').textContent,
+    })`);
+    assert.match(nodeStates.guide, /completed/);
+    assert.match(nodeStates.fresh, /completed/);
+    assert.match(nodeStates.evid, /completed/);
+
+    // Capture high-resolution dashboard screenshots if CAPTURE_SCREENSHOTS=1
+    if (process.env.CAPTURE_SCREENSHOTS === "1") {
+      const shotDir = path.join(REPO_ROOT, "docs", "screenshots");
+      fs.mkdirSync(shotDir, { recursive: true });
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 1280, height: 800, deviceScaleFactor: 2, mobile: false });
+      await sleep(200);
+      const desktopShot = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
+      fs.writeFileSync(path.join(shotDir, "dashboard-desktop.png"), Buffer.from(desktopShot.data, "base64"));
+
+      await cdp.send("Emulation.setDeviceMetricsOverride", { width: 390, height: 844, deviceScaleFactor: 2, mobile: true });
+      await sleep(200);
+      const mobileShot = await cdp.send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true });
+      fs.writeFileSync(path.join(shotDir, "dashboard-mobile.png"), Buffer.from(mobileShot.data, "base64"));
+      console.log(`SCREENSHOTS_CAPTURED -> ${shotDir}`);
+    }
+
     // 6. Closed peer policy blocks external peer load
     await cdp.eval(`
       (() => {
@@ -467,6 +524,8 @@ async function run() {
     assert.match(peerStatus, /blocked/i);
 
     assert.deepEqual(cdp.pageErrors, [], `Page errors: ${cdp.pageErrors.join("; ")}`);
+    const unexpectedConsoleErrors = cdp.consoleErrors.filter((m) => !m.includes("404 (File not found)"));
+    assert.deepEqual(unexpectedConsoleErrors, [], `Console errors: ${unexpectedConsoleErrors.join("; ")}`);
     console.log("BROWSER_E2E_ALL_PASSED (mock loopback router used; NOT a live LLM run)");
   } finally {
     if (cdp) cdp.close();

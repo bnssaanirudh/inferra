@@ -42,6 +42,7 @@ jobs:
           node --test public-agent/tests/manifest_and_network.test.mjs public-agent/tests/evidence_and_actions.test.mjs public-agent/tests/orchestrator_and_privacy.test.mjs
           python -m unittest discover -s public-agent/tests -p "test_*.py" -v
           node public-agent/tests/check_mvp02_conformance.mjs
+          node public-agent/tests/external_consumer_interop.mjs
           node public-agent/tests/check_real_artifact.mjs "$RUNNER_TEMP/export-a/verified-replay.json"
       - uses: actions/upload-artifact@v4
         with:
