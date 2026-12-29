@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import functools
 import http.server
+import json
 import mimetypes
 from pathlib import Path
 
@@ -26,9 +27,9 @@ mimetypes.add_type("application/json; charset=utf-8", ".json")
 
 
 class PublicAgentHandler(http.server.SimpleHTTPRequestHandler):
-    def __init__(self, *args, replay_path: Path | None = None, **kwargs):
+    def __init__(self, *args, replay_path: Path | None = None, bundle_dir: Path = ROOT, **kwargs):
         self._replay_path = replay_path
-        super().__init__(*args, directory=str(ROOT), **kwargs)
+        super().__init__(*args, directory=str(bundle_dir), **kwargs)
 
     def end_headers(self) -> None:
         clean_path = self.path.split("?", 1)[0].split("#", 1)[0]
@@ -81,15 +82,26 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=8080)
     parser.add_argument("--replay-json", type=Path, default=None, help="Optional CI-generated verified-replay.json path")
+    parser.add_argument("--bundle-dir", type=Path, default=None,
+                        help="Serve a qualified static release instead of source")
     args = parser.parse_args()
-
+    bundle = ROOT
+    if args.bundle_dir is not None:
+        if args.replay_json is not None:
+            parser.error("--bundle-dir cannot be combined with --replay-json")
+        bundle = args.bundle_dir.resolve()
+        manifest = json.loads((bundle / "RELEASE_MANIFEST.json").read_text("utf-8"))
+        if manifest.get("artifact_included") is not True or manifest.get("trusted_digest_pinned") is not True:
+            parser.error("--bundle-dir must be a qualified evidence-bound release")
+        if not (bundle / "data/verified-replay.json").is_file():
+            parser.error("Qualified bundle is missing its evidence")
     replay = args.replay_json.resolve() if args.replay_json else None
-    handler = functools.partial(PublicAgentHandler, replay_path=replay)
+    handler = functools.partial(PublicAgentHandler, replay_path=replay, bundle_dir=bundle)
     server = http.server.ThreadingHTTPServer(("127.0.0.1", args.port), handler)
     print(f"Serving public-agent/ at http://127.0.0.1:{args.port}/ (loopback only, read-only)")
     if replay:
         print(f"Mounting /data/verified-replay.json from {replay}")
-    else:
+    elif args.bundle_dir is None:
         print("No --replay-json mounted; place CI artifact at public-agent/data/verified-replay.json or use 'Verify local JSON'.")
     try:
         server.serve_forever()

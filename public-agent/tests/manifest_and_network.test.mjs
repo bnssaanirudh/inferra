@@ -132,3 +132,11 @@ test("validateNetwork rejects malformed graphs, substitutions, local paths, and 
   codedTool.tools.push({ name: "c1", class: "pkg.CustomTool", function: { description: "d" } });
   assert.equal(validateNetwork(codedTool, entry).valid, false);
 });
+
+
+test("default BYOK model is immediately usable with a user-supplied free router key", () => {
+  const html = fs.readFileSync(path.join(PKG_DIR, "index.html"), "utf8");
+  assert.match(html, /id="router-model" value="openrouter\/free"/);
+  assert.match(html, /id="router-key" data-agent-check="key"/);
+  assert.match(html, /id="router-save-btn" data-agent-check="key-save"/);
+});

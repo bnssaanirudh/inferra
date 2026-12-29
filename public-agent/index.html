@@ -68,7 +68,7 @@
           <span id="router-badge" class="badge badge-muted">Unconfigured</span>
         </div>
         <p class="hint">
-          Select any CORS-enabled OpenAI-compatible router and model. Credentials stay <strong>in memory only</strong> for this tab (never saved to localStorage, sessionStorage, cookies, URLs, traces, or peers).
+          The default OpenRouter free-model route needs your own key and is subject to availability and rate limits. You can select another CORS-enabled OpenAI-compatible router and model. Credentials stay <strong>in memory only</strong> for this tab (never saved to localStorage, sessionStorage, cookies, URLs, traces, or peers).
         </p>
         <form id="router-form" class="form-grid" novalidate>
           <label>
@@ -77,7 +77,7 @@
           </label>
           <label>
             Model Name
-            <input type="text" id="router-model" placeholder="e.g. openai/gpt-4o-mini" autocomplete="off" spellcheck="false">
+            <input type="text" id="router-model" value="openrouter/free" placeholder="e.g. openrouter/free" autocomplete="off" spellcheck="false">
           </label>
           <label>
             API Key (session-only, memory-only)
