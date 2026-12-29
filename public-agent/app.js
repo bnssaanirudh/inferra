@@ -2,7 +2,7 @@ import { createSiteActions } from "./site-actions.js";
 import { ConsentGate } from "./runtime/consent.js";
 import { isUsableEvidenceState, loadSameOriginReplayArtifact, verifyReplayArtifact } from "./runtime/evidence.js";
 import { OpenAICompatibleClient } from "./runtime/llm.js";
-import { AgentOrchestrator } from "./runtime/orchestrator.js";
+import { AgentOrchestrator, loadPeerNetwork } from "./runtime/orchestrator.js";
 import { CredentialStore, redactSecrets } from "./runtime/privacy.js";
 import { runFixtureWalkthrough } from "./runtime/walkthrough.js";
 
@@ -69,6 +69,9 @@ const els = {
   consentAllow: document.getElementById("consent-allow"),
   consentAlways: document.getElementById("consent-always"),
   consentDecline: document.getElementById("consent-decline"),
+  peerForm: document.getElementById("peer-form"),
+  peerUrlInput: document.getElementById("peer-url-input"),
+  peerStatus: document.getElementById("peer-status"),
 };
 
 function clearNode(node) {
@@ -580,6 +583,18 @@ els.chatForm.addEventListener("submit", async (ev) => {
 
 els.clearTraceBtn.addEventListener("click", () => {
   clearNode(els.traceLog);
+});
+
+els.peerForm.addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const peerUrl = els.peerUrlInput.value.trim();
+  if (!peerUrl || !consentGate) return;
+  try {
+    await loadPeerNetwork({ peerUrl, consentGate });
+    els.peerStatus.textContent = `Peer network loaded and validated (no credentials sent): ${peerUrl}`;
+  } catch (err) {
+    els.peerStatus.textContent = `Peer load blocked (fail-closed): ${redactSecrets(err.message, credentialStore.getActiveSecrets())}`;
+  }
 });
 
 bootstrap();

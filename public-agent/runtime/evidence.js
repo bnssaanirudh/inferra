@@ -570,8 +570,12 @@ export async function loadSameOriginReplayArtifact(
   fetchImpl = globalThis.fetch,
   options = {},
 ) {
+  const fetchFn =
+    fetchImpl === globalThis.fetch
+      ? (...args) => globalThis.fetch(...args)
+      : fetchImpl;
   try {
-    const response = await fetchImpl("./data/verified-replay.json", {
+    const response = await fetchFn("./data/verified-replay.json", {
       method: "GET",
       credentials: "omit",
       cache: "no-store",

@@ -551,6 +551,24 @@ dialog::backdrop {
   color: var(--err-text);
 }
 
+.peer-details {
+  margin-top: 12px;
+  border-top: 1px solid var(--border);
+  padding-top: 10px;
+}
+
+.peer-details summary {
+  cursor: pointer;
+  font-size: 0.88rem;
+  font-weight: 600;
+  color: var(--primary);
+  margin-bottom: 6px;
+}
+
+.peer-details input[type="url"] {
+  flex: 1;
+}
+
 @media (max-width: 600px) {
   .graph-children {
     grid-template-columns: 1fr;

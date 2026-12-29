@@ -13,3 +13,6 @@ tmp/
 
 # Local service private workspace and credentials
 /local-workspace/
+
+# Reproducible static release build outputs
+/dist/

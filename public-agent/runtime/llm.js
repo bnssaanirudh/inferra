@@ -37,7 +37,10 @@ export class OpenAICompatibleClient {
 
   constructor({ credentialStore, fetchImpl = globalThis.fetch, requireKey = true }) {
     this.#credentialStore = credentialStore;
-    this.#fetchImpl = fetchImpl;
+    this.#fetchImpl =
+      fetchImpl === globalThis.fetch
+        ? (...args) => globalThis.fetch(...args)
+        : fetchImpl;
     this.#requireKey = requireKey;
   }
 
