@@ -102,3 +102,18 @@ jobs:
             ${{ runner.temp }}/official-check/report.json
             ${{ runner.temp }}/inferra-server.log
           if-no-files-found: warn
+      - name: Official public HTTPS scripted conformance (no model keys)
+        if: success()
+        env:
+          INFERRA_PUBLIC_URL: https://inferra-freshness-agent.badampudi-agasthya20.chatgpt.site/
+        run: |
+          mkdir -p "$RUNNER_TEMP/public-check"
+          curl --fail --silent --show-error --location "$INFERRA_PUBLIC_URL/data/verified-replay.json" -o "$RUNNER_TEMP/public-check/verified-replay.json"
+          node public-agent/tests/check_real_artifact.mjs "$RUNNER_TEMP/public-check/verified-replay.json" --trusted-sha256 b14d02f412a115a162e080bc00db546a0fa3cc1daeadf7d41c0240b4fd1f02f4
+          node upstream-agentic-web/conformance/check_site.mjs "$INFERRA_PUBLIC_URL" --scripted-only --chrome "$(command -v google-chrome)" --json > "$RUNNER_TEMP/public-check/report.json"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: official-public-scripted-conformance
+          path: ${{ runner.temp }}/public-check/report.json
+          if-no-files-found: warn

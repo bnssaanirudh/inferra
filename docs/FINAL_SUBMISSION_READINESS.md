@@ -1,6 +1,6 @@
 # INFERRA — Final Submission Readiness Report (Release Candidate Freeze)
 
-> **Post-freeze evidence update:** See [release evidence closure](release-evidence-closure.md). The independently downloaded artifact now matches the reviewed hash, and the qualified release builder pins it. This report below retains the original pre-closure baseline; live inference, public deployment, official conformance, and submission still remain pending.
+> **Post-freeze evidence update:** See [release evidence closure](release-evidence-closure.md). The independently downloaded artifact now matches the reviewed hash, and the qualified release builder pins it. This report below retains the original pre-closure baseline; public deployment is now available at https://inferra-freshness-agent.badampudi-agasthya20.chatgpt.site/; the official local scripted checker passed in CI run 52553410083. Live inference, official full conformance, and submission still remain pending.
 
 **Date:** 2026-12-29  
 **Repository:** https://github.com/bnssaanirudh/inferra  

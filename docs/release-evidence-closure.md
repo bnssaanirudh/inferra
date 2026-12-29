@@ -23,3 +23,20 @@ This supersedes the artifact-download/pinning blocker in the earlier frozen
 readiness report. No real LLM run, public site, official interoperability pass,
 main merge or submission is claimed. Full Rust validation for this change is
 delegated to CI because the local executor has no Cargo toolchain. A local browser smoke test could not launch: the Chromium executable behind the installed wrapper is missing. The previous mock browser qualification is not a new browser result.
+
+## Public release follow-up
+
+The owner authorized integration and a free public synthetic-only deployment.
+The official upstream checker at `c1083748806d7c1d84fea06e85142630c39f73cb`
+passed in **local scripted-only** mode in CI run
+[52553410083](https://github.com/bnssaanirudh/inferra/actions/runs/52553410083)
+(artifact `18157943288`). The default model is now OpenRouter's free-model
+router, requiring a visitor-supplied key and subject to its free-tier limits.
+No real model result is claimed.
+
+The release was published via Sites because GitHub's Pages settings were
+unreachable from the available browser. Public URL:
+https://inferra-freshness-agent.badampudi-agasthya20.chatgpt.site/ .
+The static bundle was built from commit `d7d9a7bcb1bd3ee9d19f8f7417b7c946d5489fdf`;
+the packaged artifact matched the reviewed digest and passed built-bundle checks.
+Official public scripted conformance and live-key qualification remain separate.
